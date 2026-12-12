@@ -115,6 +115,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         _saveTimer.Interval = TimeSpan.FromSeconds(1); _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveSettings(); };
         Player.Loaded += () => { int generation = _generation; _dispatcher.BeginInvoke(() => { if (!_disposed && generation == _generation) Run(OnLoadedAsync); }); };
         Player.Ended += code => { int generation = _generation; _dispatcher.BeginInvoke(() => { if (_disposed || generation != _generation) return; if (code == 0) { if (_stopAfterCurrent) { CancelSleep(); Stop(); } else if (_preparedIndex < 0) Run(() => NextAsync(true)); } else Run(RecoverDeviceOrNetworkAsync); }); };
+        if (Current is { } restored) Run(() => LoadLyricsAsync(restored, _generation, _playCts.Token));
         _sleepTimer.Interval = TimeSpan.FromSeconds(1); _sleepTimer.Tick += SleepTick;
     }
     public async Task ConnectAsync() { Status = $"正在连接 {Api.SourceName}…"; var version = await Api.PingAsync(); Status = $"已连接 · {version}"; Store.Log("INFO", $"{Api.SourceName} 连接成功"); }
@@ -142,7 +143,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         if (!otherServer && active && Current != null && (outputChanged || connectionChanged)) { _restorePosition = position; Run(async () => { await PlayAsync(Index, true); if (paused) { Player.Pause(); Changed(nameof(PlayGlyph)); } }); }
         else PrepareNext();
     }
-    private void SaveSettingsSoon() { _saveTimer.Stop(); _saveTimer.Start(); }
+    internal void SaveSettingsSoon() { _saveTimer.Stop(); _saveTimer.Start(); }
     public void SaveSettings() => Store.Write("config.json", Settings);
     public void SaveQueue() => Store.Write("queue.json", new QueueState { Tracks = Queue.ToList(), Index = Index, Position = Position, History = _order.History.ToList(), HistoryPosition = _order.Cursor, ShuffleRemaining = _order.Remaining.ToList(), PlayNext = _order.Priority.ToList() });
     private void RefreshTrack() { Changed(nameof(QueueSummary)); Changed(nameof(PrioritySummary)); Changed(nameof(Current)); Changed(nameof(Title)); Changed(nameof(Artist)); Changed(nameof(Album)); Changed(nameof(FavoriteGlyph)); Changed(nameof(PlayGlyph)); }
@@ -168,6 +169,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     }
     private async Task LoadExtrasAsync(Track track, int generation, CancellationToken ct)
     {
+        Run(() => LoadLyricsAsync(track, generation, ct));
         try
         {
             var path = track.IsLocal ? track.EmbeddedCoverPath ?? new[] { "cover.jpg", "folder.jpg", "cover.png", "folder.png" }.Select(name => Path.Combine(Path.GetDirectoryName(track.LocalPath!)!, name)).FirstOrDefault(File.Exists) : await Covers.GetPathAsync(track.CoverArt, Settings.CoverCacheMb, ct);
@@ -177,7 +179,6 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { Store.Log("WARNING", $"封面或媒体信息更新失败 {e.GetType().Name}"); }
-        Run(() => LoadLyricsAsync(track, generation, ct));
         if (track.IsLocal || track.IsNetease || Offline.GetPath(track) != null) return;
         try { var type = await Api.ProbeTypeAsync(track.Id, ct); if (generation == _generation && !ct.IsCancellationRequested) { _responseType = type; UpdateAudioInfo(); } }
         catch (OperationCanceledException) { }

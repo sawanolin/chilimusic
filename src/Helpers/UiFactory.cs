@@ -32,12 +32,12 @@ internal static class UiFactory
         var label = Text(hint, 12); label.Margin = new Thickness(11, 0, 8, 0); label.VerticalAlignment = VerticalAlignment.Center; label.IsHitTestVisible = false; label.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
         var style = new Style(typeof(TextBlock)); style.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed)); var empty = new DataTrigger { Binding = new Binding("Text") { Source = input }, Value = "" }; empty.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible)); style.Triggers.Add(empty); label.Style = style; field.Children.Add(label); return field;
     }
-    public static Grid ListWithEmptyState(ListBox list, string title, string description)
+    public static Grid ListWithEmptyState(ListBox list, string title, string description, Binding? headingBinding = null)
     {
         var grid = new Grid(); grid.Children.Add(list);
         var empty = new StackPanel { Tag = "EmptyState", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12), IsHitTestVisible = false };
         var icon = Text("\uE8B7", 24); icon.FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"); icon.HorizontalAlignment = HorizontalAlignment.Center; icon.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); empty.Children.Add(icon);
-        var heading = Text(title, 12); heading.Tag = "EmptyHeading"; heading.TextAlignment = TextAlignment.Center; heading.FontWeight = FontWeights.Medium; empty.Children.Add(heading);
+        var heading = Text(title, 12); if (headingBinding != null) heading.SetBinding(TextBlock.TextProperty, headingBinding); heading.Tag = "EmptyHeading"; heading.TextAlignment = TextAlignment.Center; heading.FontWeight = FontWeights.Medium; empty.Children.Add(heading);
         var hint = Text(description, 10); hint.TextAlignment = TextAlignment.Center; hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); empty.Children.Add(hint);
         grid.SizeChanged += (_, _) => { icon.Visibility = grid.ActualHeight >= 140 ? Visibility.Visible : Visibility.Collapsed; hint.Visibility = grid.ActualHeight >= 100 ? Visibility.Visible : Visibility.Collapsed; empty.Margin = new Thickness(grid.ActualHeight < 140 ? 6 : 12); };
         var style = new Style(typeof(StackPanel)); style.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed));

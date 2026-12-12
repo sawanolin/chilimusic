@@ -111,6 +111,17 @@ public partial class MainWindow
         var queueDock = (DockPanel)((Grid)QueueList.Parent).Parent;
         var queueSearch = _queueSearch = UiFactory.Input(); queueSearch.Height = 32; queueSearch.ToolTip = "搜索播放队列"; System.Windows.Automation.AutomationProperties.SetHelpText(queueSearch, "搜索播放队列中的歌曲"); queueSearch.TextChanged += (_, _) => CollectionViewSource.GetDefaultView(Vm.Queue).Filter = row => row is Track t && SearchText.Matches(t.Title + " " + t.Artist, queueSearch.Text); DockPanel.SetDock(queueSearch, Dock.Top); var searchField = UiFactory.SearchField(queueSearch, "搜索队列中的歌曲"); DockPanel.SetDock(searchField, Dock.Top); queueDock.Children.Insert(1, searchField);
         var priority = UiFactory.Text("", 10); priority.TextTrimming = TextTrimming.CharacterEllipsis; priority.MaxHeight = 34; priority.SetBinding(TextBlock.TextProperty, new Binding(nameof(Vm.PrioritySummary))); DockPanel.SetDock(priority, Dock.Bottom); QueueBorder.ToolTip = priority;
+        // Reuse the window backdrop behind the queue, including when it covers the song list.
+        var queueBackdrop = new VisualBrush(WindowAtmosphere) { ViewboxUnits = BrushMappingMode.Absolute };
+        QueueBorder.Background = queueBackdrop;
+        void AlignQueueBackdrop()
+        {
+            if (QueueBorder.ActualWidth <= 0 || QueueBorder.ActualHeight <= 0) return;
+            var origin = QueueBorder.TranslatePoint(new System.Windows.Point(), WindowAtmosphere);
+            queueBackdrop.Viewbox = new Rect(origin, QueueBorder.RenderSize);
+        }
+        QueueBorder.SizeChanged += (_, _) => AlignQueueBackdrop();
+        WindowAtmosphere.SizeChanged += (_, _) => AlignQueueBackdrop();
         AddItem(QueueList.ContextMenu, "批量移除选中", () => Vm.RemoveRange(SelectedQueueIndices()));
         var resize = _queueSplitter = new GridSplitter { Width = 5, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndCurrent }; Panel.SetZIndex(resize, 3); Grid.SetColumn(resize, 2); ((Grid)QueueBorder.Parent).Children.Add(resize); resize.DragCompleted += (_, _) => { Vm.Settings.QueueWidth = QueueColumn.ActualWidth; ScheduleLayoutSave(); };
         _sidebarPlaylists = new ListBox { MaxHeight = 170, MinHeight = 30, Background = Brushes.Transparent, ToolTip = "拖入歌曲加入本地歌单", AllowDrop = true };

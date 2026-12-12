@@ -10,7 +10,7 @@ public sealed class TrackArtwork : Border
     public static readonly DependencyProperty TrackProperty = DependencyProperty.Register(nameof(Track), typeof(Track), typeof(TrackArtwork), new PropertyMetadata(null, (owner, _) => ((TrackArtwork)owner).Refresh()));
     public Track? Track { get => (Track?)GetValue(TrackProperty); set => SetValue(TrackProperty, value); }
     private CancellationTokenSource? _request;
-    private readonly TextBlock _fallback = new() { Text = "♪", FontSize = 17, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly CenteredGlyph _fallback = new() { Text = "♪", FontSize = 17, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     public TrackArtwork()
     {
         Child = _fallback;

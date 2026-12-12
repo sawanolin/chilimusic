@@ -6,6 +6,7 @@ public static class Theme
     public static event Action? Updated;
     public static bool IsDark { get; private set; }
     private static Color? _coverAccent;
+    private static ArtworkPalette _artwork;
     public static ColorTheme Current { get; private set; } = ThemeCatalog.All[0];
     public static void Apply(string mode)
     {
@@ -30,15 +31,29 @@ public static class Theme
     }
     public static void SetCoverAccent(System.Windows.Media.Imaging.BitmapSource? cover, bool enabled)
     {
-        _coverAccent = null;
-        if (enabled && cover != null)
-        {
-            _coverAccent = CoverPalette.Sample(cover).Primary;
-        }
+        _artwork = cover == null ? default : CoverPalette.Sample(cover);
+        _coverAccent = enabled ? _artwork.Primary : null;
         ApplyAccent();
     }
     private static void ApplyAccent()
     {
+        // A dark album sleeve keeps white transport controls readable in every theme.
+        var source = _artwork.Primary ?? Parse(Current.Accent);
+        CoverPalette.ToHsl(source, out double h, out double s, out _);
+        if (s < .08) h = .62;
+        var vivid = CoverPalette.FromHsl(h, Math.Clamp(s, .46, .78), .48);
+        var companion = _artwork.Secondary ?? CoverPalette.FromHsl((h + .13) % 1, .6, .47);
+        var night = Color.FromRgb(13, 18, 36);
+        var sleeve = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, .8) };
+        sleeve.GradientStops.Add(new(Blend(night, vivid, .56), 0));
+        sleeve.GradientStops.Add(new(Blend(night, vivid, .21), .64));
+        sleeve.GradientStops.Add(new(Blend(night, companion, .47), 1));
+        sleeve.Freeze();
+        Application.Current.Resources["SleeveBrush"] = sleeve;
+        var edge = IsDark ? Colors.White : Colors.Black;
+        edge.A = IsDark ? (byte)39 : (byte)25;
+        Set("DockEdgeBrush", edge);
+        Set("SleeveIconBrush", Readable(vivid, Parse(Current.Surface), Parse(Current.Selected)));
         Color fill;
         if (_coverAccent is not Color c)
         {

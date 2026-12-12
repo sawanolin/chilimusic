@@ -60,7 +60,19 @@ public partial class MainWindow : Window
     public void FocusSearch() { SearchBox.Focus(); }
     public void FocusQueue() { if (!QueueBorder.IsVisible) SetQueueOpen(true); QueueList.Focus(); }
     private void Navigate(object sender, RoutedEventArgs e) { _searchTimer.Stop(); Vm.Run(() => Vm.NavigateSectionAsync(((Button)sender).Content.ToString()!)); }
-    private void UpdateNavigation() { foreach (var button in NavigationStack.Children.OfType<Button>()) { bool selected = button.Content.ToString() == Vm.Navigation; button.SetResourceReference(Button.BackgroundProperty, selected ? "SelectedBrush" : "SidebarBrush"); button.SetResourceReference(Button.ForegroundProperty, selected ? "AccentBrush" : "TextBrush"); button.ApplyTemplate(); if (button.Template.FindName("Indicator", button) is FrameworkElement indicator) indicator.Visibility = selected ? Visibility.Visible : Visibility.Collapsed; } }
+    private void UpdateNavigation()
+    {
+        foreach (var button in NavigationStack.Children.OfType<Button>())
+        {
+            bool selected = button.Content.ToString() == Vm.Navigation;
+            if (selected) button.SetResourceReference(Button.BackgroundProperty, "SelectedBrush");
+            else button.ClearValue(Button.BackgroundProperty);
+            button.SetResourceReference(Button.ForegroundProperty, selected ? "AccentBrush" : "TextBrush");
+            button.ApplyTemplate();
+            if (button.Template.FindName("Indicator", button) is FrameworkElement indicator)
+                indicator.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
     private void SearchChanged(object sender, TextChangedEventArgs e) { _searchTimer.Stop(); if (!_syncSearch) _searchTimer.Start(); }
     private void ClearSearchClick(object sender, RoutedEventArgs e) => SearchBox.Clear();
     private void CategoryChanged(object sender, SelectionChangedEventArgs e) { if (DataContext is PlayerViewModel vm && CategoryBox.SelectedItem is ComboBoxItem item) vm.SearchCategory = (string)item.Content; }

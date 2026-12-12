@@ -20,6 +20,17 @@ internal static class AppearanceVerification
         { await Task.Delay(160); element.UpdateLayout(); UiVerification.Capture(element, Path.Combine(Store.Root, name + ".png")); }
         try
         {
+            var recording = new Track { Title = "夜航", Artist = "林间", Duration = 240 };
+            var edition = new Track { Id = "ncm:1", Title = "夜航", Artist = "林间", Duration = 240.1 };
+            var reissue = new Track { Id = "ncm:2", Title = "夜航", Artist = "林间", Duration = 241 };
+            var other = new Track { Title = "夜航", Artist = "另一位歌手", Duration = 240 };
+            Check(NeteaseClient.ChooseLyricsMatch(recording, [reissue, edition]) == edition, "同一录音优先时长最接近的版本");
+            Check(NeteaseClient.ChooseLyricsMatch(recording, [other, new Track { Title = "夜航 (Live)", Artist = "林间", Duration = 240 },
+                new Track { Title = "夜航", Artist = "林间", Duration = 260 }]) == null, "自动匹配排除不同歌手、现场版和时长不符的版本");
+            var untagged = new Track { LocalPath = "01. 林间 - 夜航.wav", Title = "01. 林间 - 夜航", Artist = "本地音乐", Duration = 240 };
+            Check(NeteaseClient.ChooseLyricsMatch(untagged, [other, edition]) == edition, "无标签文件从文件名识别歌手与歌名");
+            untagged.Title = "夜航";
+            Check(NeteaseClient.ChooseLyricsMatch(untagged, [other, edition]) == null, "未知歌手时跳过有歧义的结果");
             var gray = BitmapSource.Create(96, 96, 96, 96, PixelFormats.Bgra32, null, Enumerable.Repeat(new byte[] { 100, 100, 100, 255 }, 96 * 96).SelectMany(x => x).ToArray(), 384);
             Check(CoverPalette.Sample(gray).Primary == null, "灰阶封面不生成错误强调色");
             string fixtures = Path.Combine(Store.Root, "fixtures"); Directory.CreateDirectory(fixtures);
@@ -43,9 +54,12 @@ internal static class AppearanceVerification
             var original = Enumerable.Range(0, 12).Select(i => new LyricLine(i * 6, new[] { "让风带走今天的疲惫", "穿过城市闪烁的灯火", "我们在夜色里缓缓前行", "在每一段旋律中找到自己", "还有远方的光，和未完的故事", "晚安，明天见" }[i % 6])).ToList();
             var translated = Enumerable.Range(0, 12).Select(i => new LyricLine(i * 6, new[] { "Let the wind carry the day away", "Through the lights of the city", "We wander slowly through the night", "Find ourselves in every melody", "A distant light, a story still unfolding", "Good night, see you tomorrow" }[i % 6])).ToList();
             Store.Write(vm.Lyrics.CachePath(tracks[2]) + ".match.json", new List<LyricsDocument> { new("歌词", original), new("翻译", translated) });
-            await vm.SetMobileOutputAsync(true); await vm.PlayFromListAsync(tracks[2], tracks); vm.UpdateMobilePosition(24);
+            Store.Write(vm.Lyrics.CachePath(tracks[1]) + ".json", new List<LyricsDocument> { LyricsService.Parse("[00:00]上一首") });
+            await vm.SetMobileOutputAsync(true);
+            await vm.PlayFromListAsync(tracks[1], tracks);
+            await vm.PlayFromListAsync(tracks[2], tracks); vm.UpdateMobilePosition(24);
             for (int i = 0; i < 100 && vm.LyricLines.Count == 0; i++) await Task.Delay(30);
-            Check(vm.LyricLines.Count == 12 && vm.HasLyricTranslation, "真实歌词加载路径恢复测试歌词与翻译");
+            Check(vm.LyricLines.Count == 12 && vm.HasLyricTranslation && vm.LyricLines[0].Text == original[0].Text, "真实歌词加载路径恢复测试歌词与翻译");
             if (Environment.GetCommandLineArgs().Contains("--qa-interactions-only"))
             {
                 await InteractionVerification.RunAsync(app, main);
@@ -55,6 +69,14 @@ internal static class AppearanceVerification
             {
                 Theme.Apply(theme); vm.Settings.LocalView = "专辑"; vm.Changed(nameof(vm.LocalView)); await vm.BrowseAsync("本地音乐"); main.Width = 1200; main.Height = 800; await Capture(main, "library-" + theme);
                 var album = vm.Library.First(item => item.Title == albums[0]);
+                main.LibraryList.SelectedItem = album;
+                await Capture(main, "library-selection-" + theme);
+                var card = (ListBoxItem)main.LibraryList.ItemContainerGenerator.ContainerFromItem(album);
+                var selectionMark = UiVerification.FindAll<Border>(card).Single(border => border.Name == "CardSelectionMark");
+                Check(selectionMark.IsVisible && VisualTreeHelper.GetChild(card, 0) is Border { Background: SolidColorBrush { Color.A: 0 } },
+                    theme + " 专辑选中时只显示标题标记");
+                main.LibraryList.SelectedIndex = -1;
+                Check(selectionMark.Visibility == Visibility.Collapsed, theme + " 专辑取消选中后隐藏标记");
                 vm.Settings.LocalView = "歌手"; vm.Changed(nameof(vm.LocalView)); await vm.BrowseAsync("本地音乐"); await Capture(main, "artists-" + theme);
                 var musician = vm.Library.First(); await vm.BrowseAsync(musician.Title, item: musician); await Capture(main, "artist-detail-" + theme);
                 await vm.BrowseAsync("搜索", "夜"); await Capture(main, "search-" + theme);
@@ -91,7 +113,34 @@ internal static class AppearanceVerification
                 for (int page = 0; page < 7; page++) { settings.SelectPage(page); await Capture(settings, $"settings-{page}-{theme}"); } settings.Close();
                 foreach (string tab in new[] { "歌单", "离线", "定时", "歌词" }) { var tools = new MusicToolsWindow(vm, tab) { Owner = main }; tools.Show(); await Capture(tools, $"tools-{tab}-{theme}"); tools.Close(); }
                 var account = new NeteaseAccountWindow(vm, false) { Owner = main }; account.Show(); await Capture(account, "account-" + theme); account.Close();
-                app.ShowMini(); var mini = Application.Current.Windows.OfType<MiniPlayerWindow>().First(); await Capture(mini, "mini-" + theme); mini.Hide();
+                app.ShowMini(); var mini = Application.Current.Windows.OfType<MiniPlayerWindow>().First(); await Capture(mini, "mini-" + theme);
+                Check(mini.ActualHeight is > 150 and < 280, theme + " 高清封面不撑高迷你播放器");
+                mini.Pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                mini.Appearance.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                mini.Transparency.Value = 39; mini.Frost.Value = 0;
+                Check(!mini.NativeFrostActive && Math.Abs(mini.Glass.Opacity - .61) < .01 && mini.AppearancePanel.IsVisible, theme + " 小窗透明度与关闭毛玻璃");
+                mini.Frost.Value = 80;
+                mini.Left = main.Left + 130; mini.Top = main.Top + 150;
+                await Capture(mini, "mini-pinned-" + theme);
+                Store.Write("frost-" + theme + ".json", new { mini.NativeFrostActive });
+                vm.SaveSettings();
+                var saved = Store.Read("config.json", new AppSettings());
+                Check(saved.MiniPinned && saved.MiniFrost == 80 && saved.MiniTransparency == 39, theme + " 小窗外观与固定设置已保存");
+                main.Activate(); await Task.Delay(100);
+                Check(mini.Topmost && mini.IsVisible && !mini.IsActive, theme + " 固定后切换窗口仍置顶");
+                mini.Activate(); mini.Pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                mini.Transparency.Value = 18; mini.Frost.Value = 60;
+                main.Activate(); await Task.Delay(100);
+                Check(!mini.Topmost && !mini.IsVisible, theme + " 解除固定后失焦收起");
+                app.CaptureTrayMenu(Path.Combine(Store.Root, "tray-" + theme + ".png"));
+                app.CaptureTaskbar(Path.Combine(Store.Root, "taskbar-" + theme + ".png"));
+                app.ShowTrayMenu(); await Task.Delay(80);
+                var tray = Application.Current.Windows.OfType<TrayMenuWindow>().Single();
+                Check(tray.IsVisible && UiVerification.FindAll<Button>(tray).Count(b => b.IsVisible) == 20, theme + " 托盘菜单显示全部快捷操作与播放控制");
+                tray.Library.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(!tray.IsVisible && mini.IsVisible, theme + " 托盘打开小窗");
+                mini.ExpandButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(!mini.IsVisible && main.IsVisible, theme + " 展开按钮返回主窗口");
                 app.ShowMain(); app.ShowImmersive(); var immersive = Application.Current.Windows.OfType<ImmersiveWindow>().First();
                 Check(vm.LyricLines.Count == 12, theme + " 歌词截图包含完整歌词"); immersive.Lyrics.Center(); await Task.Delay(450); await Capture(immersive, "lyrics-" + theme); immersive.Close();
             }
@@ -105,6 +154,7 @@ internal static class AppearanceVerification
             await Capture(idle, "mini-idle");
             Check(idle.ChooseMusic.IsVisible && !idle.MiniTransport.ControlRow.IsVisible && !idle.MiniTransport.SeekSlider.IsVisible, "迷你空闲状态只显示选曲入口和空进度轨");
             idle.Hide();
+            app.CaptureTrayMenu(Path.Combine(Store.Root, "tray-idle.png"));
             Theme.Apply("sonora_dark");
             Check(Theme.Contrast(((SolidColorBrush)Application.Current.Resources["AccentFillBrush"]).Color, ((SolidColorBrush)Application.Current.Resources["AccentForegroundBrush"]).Color) >= 4.5, "主按钮文字对比度");
             Store.Write("appearance-report.json", new { Result = "PASS", Passed = passed, Screenshots = Directory.GetFiles(Store.Root, "*.png").Length });

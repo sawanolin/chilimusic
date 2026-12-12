@@ -82,6 +82,9 @@ public sealed class AppSettings
     public string ReplayGain { get; set; } = "no";
     public double ReplayGainPreamp { get; set; }
     public bool PrefetchNext { get; set; } = true;
+    public bool MiniPinned { get; set; }
+    public int MiniTransparency { get; set; } = 18;
+    public int MiniFrost { get; set; } = 60;
     public bool TaskbarEnabled { get; set; } = true;
     public int TaskbarWidth { get; set; } = 316;
     public bool TaskbarShowArtist { get; set; } = true;

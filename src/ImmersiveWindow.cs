@@ -6,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Animation;
 using System.Windows.Shell;
 using FontFamily = System.Windows.Media.FontFamily;
 
@@ -32,21 +33,43 @@ internal sealed class ImmersiveWindow : Window
         var atmosphere = new CoverAtmosphere(); atmosphere.SetBinding(CoverAtmosphere.ArtworkProperty, new Binding("Cover")); root.Children.Add(atmosphere);
         var layout = new Grid(); layout.RowDefinitions.Add(new() { Height = new GridLength(44) }); layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) }); layout.RowDefinitions.Add(new() { Height = new GridLength(120) }); root.Children.Add(layout);
         var header = new Grid { Margin = new Thickness(16, 0, 10, 0) }; header.ColumnDefinitions.Add(new() { Width = new GridLength(130) }); header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); header.ColumnDefinitions.Add(new() { Width = new GridLength(130) }); layout.Children.Add(header);
-        var back = new Button { Width = 78, Height = 34, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0), Margin = new Thickness(0), ToolTip = "返回音乐库 · Esc" }; back.SetResourceReference(StyleProperty, "IconButton"); back.SetResourceReference(FontFamilyProperty, "AppFont");
-        var backLabel = new StackPanel { Orientation = Orientation.Horizontal }; backLabel.Children.Add(new TextBlock { Text = "\uE76B", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center }); backLabel.Children.Add(new TextBlock { Text = "返回", FontSize = 12, VerticalAlignment = VerticalAlignment.Center }); back.Content = backLabel; back.Click += (_, _) => Close(); WindowChrome.SetIsHitTestVisibleInChrome(back, true); header.Children.Add(back);
+        var back = new Button { Width = 78, Height = 34, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0), Margin = new Thickness(0), ToolTip = "返回音乐库 · Esc" }; back.SetResourceReference(StyleProperty, "IconButton"); back.ContentTemplate = null; back.SetResourceReference(FontFamilyProperty, "AppFont");
+        var backLabel = new StackPanel { Orientation = Orientation.Horizontal }; backLabel.Children.Add(new CenteredGlyph { Text = "\uE76B", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center }); backLabel.Children.Add(new TextBlock { Text = "返回", FontSize = 12, VerticalAlignment = VerticalAlignment.Center }); back.Content = backLabel; back.Click += (_, _) => Close(); WindowChrome.SetIsHitTestVisibleInChrome(back, true); header.Children.Add(back);
         var heading = new TextBlock { Text = "正在播放", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(heading, 1); header.Children.Add(heading);
         var caption = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(caption, 2); header.Children.Add(caption);
         foreach (var button in new[] { MakeIcon("\uE921", "最小化", () => WindowState = WindowState.Minimized, 36, 12), MakeIcon("\uE922", "最大化 / 还原", () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized, 36, 12), MakeIcon("\uE8BB", "关闭播放页", Close, 36, 13) }) { WindowChrome.SetIsHitTestVisibleInChrome(button, true); caption.Children.Add(button); }
         var content = new Grid { Margin = new Thickness(42, 18, 42, 4) }; content.ColumnDefinitions.Add(new() { Width = new GridLength(.43, GridUnitType.Star) }); content.ColumnDefinitions.Add(new() { Width = new GridLength(.57, GridUnitType.Star) }); Grid.SetRow(content, 1); layout.Children.Add(content);
         var record = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 42, 0) };
-        var art = new Grid { Width = 360, Height = 360 }; var note = new TextBlock { Text = "♪", FontSize = 100, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; note.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); art.Children.Add(note);
+        var art = new Grid { Width = 360, Height = 360 }; var note = new CenteredGlyph { Text = "♪", FontSize = 100, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; note.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); art.Children.Add(note);
         var image = new Border(); var brush = new ImageBrush { Stretch = Stretch.UniformToFill }; BindingOperations.SetBinding(brush, ImageBrush.ImageSourceProperty, new Binding("Cover") { Source = vm }); image.Background = brush; art.Children.Add(image);
-        var artwork = new Border { BorderThickness = new Thickness(1), Child = new Viewbox { Child = art }, HorizontalAlignment = HorizontalAlignment.Center }; artwork.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); artwork.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); record.Children.Add(artwork);
+        var sleeve = new Grid { Width = 454, Height = 360 };
+        var disc = new Image { Source = Vinyl(), Width = 350, Height = 350, HorizontalAlignment = HorizontalAlignment.Right,
+            IsHitTestVisible = false };
+        var slide = new TranslateTransform(vm.IsProgressMoving ? 0 : -68, 0);
+        disc.RenderTransform = slide;
+        void PlaybackChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(vm.IsProgressMoving)) return;
+            var destination = vm.IsProgressMoving ? 0 : -68;
+            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(destination,
+                TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 380 : 0))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        }
+        vm.PropertyChanged += PlaybackChanged;
+        Closed += (_, _) => vm.PropertyChanged -= PlaybackChanged;
+        sleeve.Children.Add(disc);
+        var jacket = new Border { Width = 360, Height = 360, Child = art, HorizontalAlignment = HorizontalAlignment.Left,
+            Effect = new DropShadowEffect { ShadowDepth = 9, Direction = 305, BlurRadius = 26, Opacity = .36 } };
+        jacket.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
+        sleeve.Children.Add(jacket);
+        var artwork = new Viewbox { Child = sleeve, HorizontalAlignment = HorizontalAlignment.Center };
+        record.Children.Add(artwork);
         var title = new TextBlock { TextAlignment = TextAlignment.Center, FontSize = 27, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 20, 0, 7), TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 78 }; title.SetBinding(TextBlock.TextProperty, new Binding("Title")); title.SetBinding(ToolTipProperty, new Binding("Title")); record.Children.Add(title);
         var artist = new TextBlock { TextAlignment = TextAlignment.Center, FontSize = 15, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 5) }; artist.SetBinding(TextBlock.TextProperty, new Binding("Artist")); record.Children.Add(artist);
         var album = new TextBlock { TextAlignment = TextAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis }; album.SetBinding(TextBlock.TextProperty, new Binding("Album")); album.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); record.Children.Add(album);
         var format = new TextBlock { FontSize = 10 }; format.SetBinding(TextBlock.TextProperty, new Binding("Current.Format")); var badge = new Border { Child = format, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Padding = new Thickness(7, 3, 7, 3), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) }; badge.SetResourceReference(Border.BorderBrushProperty, "AccentBrush"); badge.SetBinding(ToolTipProperty, new Binding("AudioInfo")); record.Children.Add(badge); content.Children.Add(record);
-        void FitArtwork() { double size = Math.Clamp(Math.Min(record.ActualWidth, content.ActualHeight - 174), 120, 360); artwork.Width = artwork.Height = size; }
+        void FitArtwork() { double size = Math.Clamp(Math.Min(record.ActualWidth / 1.26, content.ActualHeight - 174), 120, 360);
+            artwork.Width = size * 1.26; artwork.Height = size; }
         content.SizeChanged += (_, _) => FitArtwork(); record.SizeChanged += (_, _) => FitArtwork();
         var words = new Grid(); words.RowDefinitions.Add(new() { Height = GridLength.Auto }); words.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) }); var tools = new LyricsToolbar(vm, true) { HorizontalAlignment = HorizontalAlignment.Right }; words.Children.Add(tools); Lyrics = new LyricsView(vm, true); Grid.SetRow(Lyrics, 1); words.Children.Add(Lyrics); Grid.SetColumn(words, 1); content.Children.Add(words);
         var footer = new Grid { Margin = new Thickness(40, 8, 40, 14) }; footer.RowDefinitions.Add(new() { Height = new GridLength(32) }); footer.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) }); Grid.SetRow(footer, 2); layout.Children.Add(footer);
@@ -54,7 +77,7 @@ internal sealed class ImmersiveWindow : Window
         SeekSlider = new PlaybackSeekSlider { ToolTip = "播放进度", VerticalAlignment = VerticalAlignment.Center }; progress.Children.Add(SeekSlider);
         var elapsed = Time("PositionText", HorizontalAlignment.Left); var duration = Time("DurationText", HorizontalAlignment.Right); Grid.SetRow(elapsed, 1); Grid.SetRow(duration, 1); progress.Children.Add(elapsed); progress.Children.Add(duration);
         var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; var previous = MakeIcon("\uE892", "上一首", null, 42, 24); previous.Command = vm.PreviousCommand; previous.Margin = new Thickness(0, 0, 12, 0); controls.Children.Add(previous);
-        var play = MakeIcon("", "播放 / 暂停", null, 62, 29); play.Command = vm.ToggleCommand; play.SetBinding(ContentProperty, new Binding("PlayIcon")); var circle = new FrameworkElementFactory(typeof(Border), "PlaySurface"); circle.SetValue(Border.CornerRadiusProperty, new CornerRadius(32)); circle.SetValue(Border.BorderThicknessProperty, new Thickness(1)); circle.SetResourceReference(Border.BorderBrushProperty, "TextBrush"); circle.SetResourceReference(Border.BackgroundProperty, "TextBrush"); var mark = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path), "PlaybackMark"); mark.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M 7,3 L 7,29 L 29,16 Z")); mark.SetValue(System.Windows.Shapes.Path.StretchProperty, Stretch.Uniform); mark.SetValue(FrameworkElement.WidthProperty, 25d); mark.SetValue(FrameworkElement.HeightProperty, 28d); mark.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 0, 0, 0)); mark.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center); mark.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center); mark.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "BackgroundBrush"); circle.AppendChild(mark); var playTemplate = new ControlTemplate(typeof(Button)) { VisualTree = circle }; var paused = new DataTrigger { Binding = new Binding("PlayGlyph"), Value = "Ⅱ" }; paused.Setters.Add(new Setter(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M 4,3 L 11,3 L 11,29 L 4,29 Z M 21,3 L 28,3 L 28,29 L 21,29 Z"), "PlaybackMark")); paused.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(0), "PlaybackMark")); playTemplate.Triggers.Add(paused); var hover = new Trigger { Property = IsMouseOverProperty, Value = true }; hover.Setters.Add(new Setter(UIElement.OpacityProperty, .82, "PlaySurface")); playTemplate.Triggers.Add(hover); var focus = new Trigger { Property = IsKeyboardFocusedProperty, Value = true }; focus.Setters.Add(new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("AccentBrush"), "PlaySurface")); playTemplate.Triggers.Add(focus); play.Template = playTemplate; controls.Children.Add(play);
+        var play = MakeIcon("", "播放 / 暂停", null, 62, 29); play.Command = vm.ToggleCommand; play.SetBinding(ContentProperty, new Binding("PlayIcon")); play.SetResourceReference(StyleProperty, "CirclePlay"); controls.Children.Add(play);
         var next = MakeIcon("\uE893", "下一首", null, 42, 24); next.Command = vm.NextCommand; next.Margin = new Thickness(12, 0, 0, 0); controls.Children.Add(next); Grid.SetRow(controls, 1); footer.Children.Add(controls);
         var mode = MakeIcon("", "切换播放模式", null, 36, 20); mode.Command = vm.ModeCommand; mode.SetBinding(ContentProperty, new Binding("ModeIcon")); mode.SetBinding(ToolTipProperty, new Binding("ModeText")); mode.Margin = new Thickness(0, 0, 12, 0); controls.Children.Insert(0, mode);
         var favorite = MakeIcon("", "收藏 / 取消收藏", null, 36, 24); favorite.FontFamily = new FontFamily("Segoe UI Symbol"); favorite.Command = vm.FavoriteCommand; favorite.SetBinding(ContentProperty, new Binding("FavoriteGlyph")); favorite.SetResourceReference(ForegroundProperty, "AccentBrush"); favorite.Margin = new Thickness(12, 0, 0, 0); controls.Children.Add(favorite);
@@ -70,6 +93,25 @@ internal sealed class ImmersiveWindow : Window
         WindowAppearance.Attach(this); PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { if (QueuePopup.IsOpen) QueuePopup.IsOpen = false; else Close(); e.Handled = true; } };
         Closed += (_, _) => { QueuePopup.IsOpen = false; Theme.Updated -= UpdateTheme; var app = (App)Application.Current; if (!app.Exiting) app.ShowMain(); };
     }
+    private static DrawingImage Vinyl()
+    {
+        // Alternating groove density and two narrow highlights suggest reflected light.
+        var drawing = new DrawingGroup();
+        using (var dc = drawing.Open())
+        {
+            var center = new Point(175, 175);
+            var sheen = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(.32, 1) };
+            foreach (var (offset, value) in new (double, byte)[] { (0, 8), (.18, 22), (.27, 57), (.32, 25), (.48, 7), (.67, 15), (.76, 48), (.81, 30), (1, 7) })
+                sheen.GradientStops.Add(new(Color.FromRgb(value, (byte)(value + 2), (byte)(value + 6)), offset));
+            dc.DrawEllipse(sheen, new System.Windows.Media.Pen(new SolidColorBrush(Color.FromArgb(80, 175, 190, 209)), 1.2), center, 174, 174);
+            var groove = new System.Windows.Media.Pen(new SolidColorBrush(Color.FromArgb(43, 176, 184, 204)), .7);
+            for (int radius = 65; radius < 173; radius += 2)
+                if (radius % 26 > 3) dc.DrawEllipse(null, groove, center, radius, radius);
+            dc.DrawEllipse(null, groove, center, 171, 171);
+        }
+        var vinyl = new DrawingImage(drawing); vinyl.Freeze(); return vinyl;
+    }
+
     private static Button MakeIcon(string glyph, string tip, Action? action, double size, double font)
     {
         var button = new Button { Content = glyph, ToolTip = tip, Width = size, Height = size, Padding = new Thickness(0), Margin = new Thickness(0), FontSize = font }; button.SetResourceReference(StyleProperty, "IconButton"); if (action != null) button.Click += (_, _) => action(); return button;

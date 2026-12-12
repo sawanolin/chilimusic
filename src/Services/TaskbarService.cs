@@ -8,7 +8,13 @@ namespace ChiliMusic;
 
 public sealed class TaskbarService : IDisposable
 {
-    private static DColor ThemeProgressColor() { var c = ((System.Windows.Media.SolidColorBrush)Application.Current.Resources["AccentBrush"]).Color; return DColor.FromArgb(c.R, c.G, c.B); }
+    private static DColor ThemeProgressColor(bool dark)
+    {
+        var accent = ((System.Windows.Media.SolidColorBrush)Application.Current.Resources["AccentBrush"]).Color;
+        var surface = dark ? System.Windows.Media.Color.FromRgb(32, 32, 32) : System.Windows.Media.Color.FromRgb(240, 242, 246);
+        return Theme.Contrast(accent, surface) >= 3 ? DColor.FromArgb(accent.R, accent.G, accent.B)
+            : dark ? DColor.FromArgb(118, 211, 236) : DColor.FromArgb(34, 108, 154);
+    }
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string cls, string? title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string? title);
@@ -60,8 +66,10 @@ public sealed class TaskbarService : IDisposable
     {
         private readonly IntPtr _parent; private readonly PlayerViewModel _vm; private readonly App _app; private System.Drawing.Bitmap? _cover; private readonly System.Windows.Forms.ToolTip _tips = new(); private string _lastTip = ""; private int _hover = -1;
         public float DpiScale { get; set; } = 1;
-        private float ButtonStart => Width / DpiScale - 132;
-        private int ButtonAt(int x) => x / DpiScale < ButtonStart ? -1 : Math.Clamp((int)((x / DpiScale - ButtonStart) / 33), 0, 3);
+        private const float ButtonWidth = 33;
+        private float ButtonStart => Width / DpiScale - 4 * ButtonWidth;
+        private float Center(int index) => ButtonStart + (index + .5f) * ButtonWidth;
+        private int ButtonAt(int x) => x / DpiScale < ButtonStart ? -1 : Math.Clamp((int)((x / DpiScale - ButtonStart) / ButtonWidth), 0, 3);
         public TaskbarControl(IntPtr parent, PlayerViewModel vm, App app) { _parent = parent; _vm = vm; _app = app; Text = "chilimusic任务栏播放器"; AccessibleName = "chilimusic任务栏播放器"; SetStyle(System.Windows.Forms.ControlStyles.UserPaint | System.Windows.Forms.ControlStyles.AllPaintingInWmPaint | System.Windows.Forms.ControlStyles.OptimizedDoubleBuffer, true); Cursor = System.Windows.Forms.Cursors.Hand; UpdateCover(); }
         protected override System.Windows.Forms.CreateParams CreateParams { get { var cp = base.CreateParams; cp.Parent = _parent; cp.Style = unchecked((int)0x50000000); cp.ExStyle = 0x08080080; cp.Width = 316; cp.Height = 40; return cp; } }
         public void UpdateCover() { _cover?.Dispose(); _cover = null; if (_vm.Cover is BitmapSource source) { double ratio = Math.Min(1, 64d / Math.Max(source.PixelWidth, source.PixelHeight)); var small = new TransformedBitmap(source, new System.Windows.Media.ScaleTransform(ratio, ratio)); small.Freeze(); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(small)); using var stream = new MemoryStream(); enc.Save(stream); stream.Position = 0; using var image = new System.Drawing.Bitmap(stream); _cover = new(image); } }
@@ -83,14 +91,15 @@ public sealed class TaskbarService : IDisposable
         private void Draw(System.Drawing.Graphics g)
         {
             float scale = DpiScale; g.ScaleTransform(scale, scale); float h = Height / scale, width = Width / scale, buttons = ButtonStart; float cy = h / 2; bool dark = TaskbarDark();
-            var bg = dark ? DColor.FromArgb(36, 42, 51) : DColor.FromArgb(238, 243, 250); var fg = dark ? DColor.FromArgb(239, 244, 252) : DColor.FromArgb(24, 37, 55); var muted = dark ? DColor.FromArgb(165, 180, 200) : DColor.FromArgb(103, 119, 141);
-            g.Clear(DColor.FromArgb(1, 0, 0, 0)); g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit; g.SmoothingMode = SmoothingMode.AntiAlias;
-            if (_hover >= 0) { using var hoverBrush = new System.Drawing.SolidBrush(DColor.FromArgb(24, dark ? 255 : 0, dark ? 255 : 0, dark ? 255 : 0)); using var hoverShape = Rounded(new System.Drawing.RectangleF(buttons + _hover * 33 + 1, cy - 16, 30, 32), 4); g.FillPath(hoverBrush, hoverShape); }
+            var fg = dark ? DColor.FromArgb(239, 244, 252) : DColor.FromArgb(24, 37, 55); var muted = dark ? DColor.FromArgb(165, 180, 200) : DColor.FromArgb(103, 119, 141);
+            g.Clear(DColor.FromArgb(1, 0, 0, 0)); g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit; g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.Half;
+            if (_hover >= 0) { using var hoverBrush = new System.Drawing.SolidBrush(DColor.FromArgb(24, dark ? 255 : 0, dark ? 255 : 0, dark ? 255 : 0)); using var hoverShape = Rounded(new System.Drawing.RectangleF(Center(_hover) - 15, cy - 15, 30, 30), 9); g.FillPath(hoverBrush, hoverShape); }
             var coverRect = new System.Drawing.RectangleF(7, cy - 14, 28, 28);
             if (_vm.Settings.TaskbarShowCover && _cover != null) { g.DrawImage(_cover, coverRect); }
             else if (_vm.Settings.TaskbarShowCover)
             {
-                g.FillRectangle(System.Drawing.Brushes.RoyalBlue, coverRect);
+                using var tile = new LinearGradientBrush(coverRect, DColor.FromArgb(46, 126, 170), DColor.FromArgb(64, 53, 145), 50f);
+                g.FillRectangle(tile, coverRect);
                 using var note = new System.Drawing.Font("Segoe UI", 20, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Pixel);
                 using var glyph = new GraphicsPath(); using var format = (System.Drawing.StringFormat)System.Drawing.StringFormat.GenericTypographic.Clone();
                 glyph.AddString("♪", note.FontFamily, (int)note.Style, note.Size, new System.Drawing.PointF(0, 0), format);
@@ -100,24 +109,32 @@ public sealed class TaskbarService : IDisposable
             using var titleFont = NativeFonts.Create(12); using var artistFont = NativeFonts.Create(10); using var textBrush = new System.Drawing.SolidBrush(fg); using var mutedBrush = new System.Drawing.SolidBrush(muted); using var sf = new System.Drawing.StringFormat { Trimming = System.Drawing.StringTrimming.EllipsisCharacter, FormatFlags = System.Drawing.StringFormatFlags.NoWrap };
             float textStart = _vm.Settings.TaskbarShowCover ? 43 : 8; float textWidth = Math.Max(20, buttons - textStart - 7);
             g.DrawString(_vm.Current?.Title ?? "chilimusic", titleFont, textBrush, new System.Drawing.RectangleF(textStart, cy - (_vm.Settings.TaskbarShowArtist ? 15 : 9), textWidth, 18), sf); if (_vm.Settings.TaskbarShowArtist) g.DrawString(_vm.Current?.Artist ?? "选择音乐", artistFont, mutedBrush, new System.Drawing.RectangleF(textStart, cy + 2, textWidth, 15), sf);
-            using var pen = new System.Drawing.Pen(fg, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round }; Previous(g, pen, buttons + 14, cy, false); Previous(g, pen, buttons + 79, cy, true);
-            using var white = new System.Drawing.Pen(fg, 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            float play = buttons + 44;
-            if (_vm.PlayGlyph == "▶") g.FillPolygon(textBrush, new[] { new System.Drawing.PointF(play, cy - 5), new System.Drawing.PointF(play, cy + 5), new System.Drawing.PointF(play + 8, cy) }); else { g.DrawLine(white, play, cy - 4, play, cy + 4); g.DrawLine(white, play + 6, cy - 4, play + 6, cy + 4); }
-            Mode(g, pen, textBrush, artistFont, buttons + 112, cy, _vm.Settings.Mode);
-            if (_vm.Duration > 0) { using var progress = new System.Drawing.Pen(ThemeProgressColor(), 1.5f); g.DrawLine(progress, 8, h - 2, 8 + (float)Math.Clamp(_vm.Position / _vm.Duration, 0, 1) * Math.Max(0, width - 8), h - 2); }
+            using var pen = new System.Drawing.Pen(fg, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round }; Previous(g, pen, Center(0), cy, false); Previous(g, pen, Center(2), cy, true);
+            float play = Center(1);
+            g.FillEllipse(textBrush, play - 12, cy - 12, 24, 24);
+            using var mark = new System.Drawing.SolidBrush(dark ? DColor.FromArgb(24, 37, 55) : DColor.White);
+            if (_vm.PlayGlyph == "▶")
+                g.FillPolygon(mark, new System.Drawing.PointF[] { new(play - 4, cy - 5), new(play - 4, cy + 5), new(play + 4, cy) });
+            else
+                foreach (float offset in new[] { -2.8f, 2.8f })
+                {
+                    using var bar = Rounded(new System.Drawing.RectangleF(play + offset - 1.3f, cy - 5, 2.6f, 10), 1);
+                    g.FillPath(mark, bar);
+                }
+            Mode(g, pen, Center(3), cy, _vm.Settings.Mode);
+            if (_vm.Duration > 0) { using var progress = new System.Drawing.Pen(ThemeProgressColor(dark), 1.5f); g.DrawLine(progress, 8, h - 2, 8 + (float)Math.Clamp(_vm.Position / _vm.Duration, 0, 1) * Math.Max(0, width - 8), h - 2); }
         }
         private static bool TaskbarDark() { try { using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); return (int?)key?.GetValue("SystemUsesLightTheme") == 0; } catch { return Theme.IsDark; } }
         protected override void OnMouseMove(System.Windows.Forms.MouseEventArgs e) { base.OnMouseMove(e); int hover = ButtonAt(e.X); if (hover != _hover) { _hover = hover; RenderLayer(); } string tip = hover switch { 3 => _vm.ModeText, 2 => "下一首", 1 => _vm.PlayGlyph == "▶" ? "播放" : "暂停", 0 => "上一首", _ => $"{_vm.Title} · {_vm.Artist}" }; if (tip != _lastTip) { _lastTip = tip; _tips.SetToolTip(this, tip); } }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = -1; RenderLayer(); }
-        private static void Mode(System.Drawing.Graphics g, System.Drawing.Pen pen, System.Drawing.Brush brush, System.Drawing.Font font, float x, float y, PlayMode mode)
+        private static void Mode(System.Drawing.Graphics g, System.Drawing.Pen pen, float x, float y, PlayMode mode)
         {
             if (mode == PlayMode.Sequential) { g.DrawLine(pen, x - 7, y, x + 7, y); g.DrawLines(pen, new System.Drawing.PointF[] { new(x + 3, y - 4), new(x + 7, y), new(x + 3, y + 4) }); }
             else if (mode == PlayMode.Shuffle) { g.DrawLines(pen, new System.Drawing.PointF[] { new(x - 7, y - 5), new(x - 4, y - 5), new(x + 4, y + 5), new(x + 7, y + 5) }); g.DrawLines(pen, new System.Drawing.PointF[] { new(x - 7, y + 5), new(x - 4, y + 5), new(x + 4, y - 5), new(x + 7, y - 5) }); g.DrawLines(pen, new System.Drawing.PointF[] { new(x + 4, y - 8), new(x + 7, y - 5), new(x + 4, y - 2) }); g.DrawLines(pen, new System.Drawing.PointF[] { new(x + 4, y + 2), new(x + 7, y + 5), new(x + 4, y + 8) }); }
-            else { g.DrawArc(pen, x - 8, y - 6, 16, 12, 205, 145); g.DrawArc(pen, x - 8, y - 6, 16, 12, 25, 145); g.DrawLines(pen, new System.Drawing.PointF[] { new(x + 4, y - 8), new(x + 8, y - 4), new(x + 8, y - 9) }); g.DrawLines(pen, new System.Drawing.PointF[] { new(x - 4, y + 8), new(x - 8, y + 4), new(x - 8, y + 9) }); if (mode == PlayMode.RepeatOne) g.DrawString("1", font, brush, x - 4, y - 7); }
+            else { g.DrawArc(pen, x - 8, y - 6, 16, 12, 205, 145); g.DrawArc(pen, x - 8, y - 6, 16, 12, 25, 145); g.DrawLines(pen, new System.Drawing.PointF[] { new(x + 4, y - 8), new(x + 8, y - 4), new(x + 8, y - 9) }); g.DrawLines(pen, new System.Drawing.PointF[] { new(x - 4, y + 8), new(x - 8, y + 4), new(x - 8, y + 9) }); if (mode == PlayMode.RepeatOne) { g.DrawLines(pen, new System.Drawing.PointF[] { new(x - 1.5f, y - 1), new(x + .6f, y - 3), new(x + .6f, y + 3) }); } }
         }
         private static GraphicsPath Rounded(System.Drawing.RectangleF r, float radius) { var p = new GraphicsPath(); float d = radius * 2; p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p; }
-        private static void Previous(System.Drawing.Graphics g, System.Drawing.Pen pen, float x, float y, bool next) { float sign = next ? -1 : 1; g.DrawLine(pen, x - 5 * sign, y - 5, x - 5 * sign, y + 5); g.DrawPolygon(pen, new[] { new System.Drawing.PointF(x - 3 * sign, y), new System.Drawing.PointF(x + 4 * sign, y - 5), new System.Drawing.PointF(x + 4 * sign, y + 5) }); }
+        private static void Previous(System.Drawing.Graphics g, System.Drawing.Pen pen, float x, float y, bool next) { float sign = next ? -1 : 1; g.DrawLine(pen, x - 5 * sign, y - 5, x - 5 * sign, y + 5); g.DrawPolygon(pen, new[] { new System.Drawing.PointF(x - 3 * sign, y), new System.Drawing.PointF(x + 5 * sign, y - 5), new System.Drawing.PointF(x + 5 * sign, y + 5) }); }
         protected override void Dispose(bool disposing) { if (disposing) { _cover?.Dispose(); _tips.Dispose(); } base.Dispose(disposing); }
     }
 }

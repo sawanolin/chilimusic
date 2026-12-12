@@ -9,7 +9,7 @@ public partial class App : Application
 {
     private Mutex? _mutex; private bool _ownsMutex; private readonly CancellationTokenSource _exitCts = new();
     private System.Windows.Forms.NotifyIcon? _tray; private System.Drawing.Icon? _icon; private readonly System.Windows.Threading.DispatcherTimer _trayClick = new();
-    private TaskbarService? _taskbar; private System.Windows.Forms.ContextMenuStrip? _trayMenu;
+    private TaskbarService? _taskbar; private TrayMenuWindow? _trayMenu;
     private FunctionKeyService? _functionKeys;
     private MiniPlayerWindow? _mini; private MainWindow? _main; private SettingsWindow? _settingsWindow;
     private MusicToolsWindow? _tools; private DesktopLyricsWindow? _desktopLyrics;
@@ -75,16 +75,9 @@ public partial class App : Application
     private void CreateTray()
     {
         using var stream = GetResourceStream(new Uri("pack://application:,,,/Resources/player.ico")).Stream; _icon = new System.Drawing.Icon(stream);
-        _tray = new() { Icon = _icon, Text = "chilimusic", Visible = true }; var menu = new System.Windows.Forms.ContextMenuStrip { Renderer = new PlayerMenuRenderer(), ShowImageMargin = false, Padding = new System.Windows.Forms.Padding(4, 6, 4, 6), Font = new System.Drawing.Font("Microsoft YaHei UI", 9) }; _trayMenu = menu;
-        var now = menu.Items.Add("尚未播放"); now.Enabled = false; menu.Opening += (_, _) => now.Text = Vm.Current is { } t ? $"正在播放：{t.Artist} - {t.Title}" : "尚未播放";
-        void Item(string title, Action action) { menu.Items.Add(title, null, (_, _) => Dispatcher.Invoke(action)); }
-        Item("播放 / 暂停", () => Vm.Run(Vm.ToggleAsync)); Item("上一首", () => Vm.Run(Vm.PreviousAsync)); Item("下一首", () => Vm.Run(() => Vm.NextAsync(false))); menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        Item("网易云账号", ShowNetease);
-        Item("手机遥控", ShowRemote);
-        Item("随机播放全部", () => Vm.Run(() => Vm.RandomAsync(false))); Item("随机播放收藏", () => Vm.Run(() => Vm.RandomAsync(true))); menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        Item("显示播放器", ShowMini); Item("搜索", () => ShowMain(false, true)); Item("打开本地音乐…", () => { ShowMain(); _main!.OpenLocalFiles(); }); Item("歌词与歌单", () => ShowTools("歌词")); Item("桌面歌词", ToggleDesktopLyrics); Item("解锁桌面歌词", () => _desktopLyrics?.Unlock()); Item("离线下载", () => ShowTools("离线")); Item("定时停止", () => ShowTools("定时")); Item("设置", ShowSettings); Item("退出", Exit); _tray.ContextMenuStrip = menu;
+        _tray = new() { Icon = _icon, Text = "chilimusic", Visible = true };
         _trayClick.Interval = TimeSpan.FromMilliseconds(System.Windows.Forms.SystemInformation.DoubleClickTime); _trayClick.Tick += (_, _) => { _trayClick.Stop(); if (_mini!.IsVisible) _mini.Hide(); else ShowMini(); };
-        _tray.MouseClick += (_, args) => { if (args.Button == System.Windows.Forms.MouseButtons.Left) _trayClick.Start(); };
+        _tray.MouseClick += (_, args) => { if (args.Button == System.Windows.Forms.MouseButtons.Left) _trayClick.Start(); else if (args.Button == System.Windows.Forms.MouseButtons.Right) ShowTrayMenu(); };
         _tray.MouseDoubleClick += (_, args) => { if (args.Button == System.Windows.Forms.MouseButtons.Left) { _trayClick.Stop(); ShowMain(); } };
     }
     private void OnMedia(SystemMediaTransportControlsButton button)
@@ -110,8 +103,19 @@ public partial class App : Application
     private static bool IsFileArgument(string arg) => !arg.StartsWith("--", StringComparison.Ordinal) && (File.Exists(arg) || Directory.Exists(arg));
     private Task OpenExternalAsync(string[] paths) => Vm.OpenLocalFilesAsync(paths, Vm.Settings.FileOpenAction == "append");
     public void ShowMini() { if (_mini != null) _mini.Popup(); }
-    public void ShowTrayMenu() => _trayMenu?.Show(System.Windows.Forms.Cursor.Position);
-    internal void CaptureTrayMenu(string path) { if (_trayMenu == null) return; _trayMenu.Show(new System.Drawing.Point(50, 50)); using var bitmap = new System.Drawing.Bitmap(_trayMenu.Width, _trayMenu.Height); _trayMenu.DrawToBitmap(bitmap, new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height)); bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png); _trayMenu.Hide(); }
+    public void ShowTrayMenu()
+    {
+        _trayClick.Stop();
+        (_trayMenu ??= new TrayMenuWindow(this)).Popup();
+    }
+    internal void UnlockDesktopLyrics() => _desktopLyrics?.Unlock();
+    internal void CaptureTrayMenu(string path)
+    {
+        ShowTrayMenu();
+        UiVerification.Capture(_trayMenu!, path);
+        _trayMenu!.Hide();
+    }
+    internal void CaptureTaskbar(string path) => _taskbar?.Capture(path);
     public void ShowNetease()
     {
         if (_neteaseWindow == null) { _neteaseWindow = new(Vm); _neteaseWindow.Closed += (_, _) => _neteaseWindow = null; }

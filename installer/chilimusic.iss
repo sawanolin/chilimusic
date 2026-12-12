@@ -1,5 +1,5 @@
 #ifndef AppVersion
-#define AppVersion "1.3.8"
+#define AppVersion "1.3.9"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist"
@@ -74,6 +74,8 @@ Source: "{#Payload}licenses\Sonora-NOTICE.md"; DestDir: "{app}\licenses"; Flags:
 Source: "{#Payload}docs\images\main-product.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
 Source: "{#Payload}docs\images\immersive-player.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
 Source: "{#Payload}docs\images\taskbar-playing.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\tray-menu.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\mini-player.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
 
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\ChiliMusic.Audio"; ValueType: string; ValueData: "chilimusic 音乐文件"; Flags: uninsdeletekey; Tasks: fileassociation

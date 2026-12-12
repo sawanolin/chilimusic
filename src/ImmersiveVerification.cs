@@ -22,9 +22,17 @@ internal static class ImmersiveVerification
         var lyrics = new LyricsService(api); var docs = await lyrics.LoadAsync(original, default);
         Stage("supplement returned " + docs.Count);
         Check(docs.Any(d => d.Source.StartsWith("网易云") && d.Lines.Any(l => !string.IsNullOrWhiteSpace(l.Text))), "Anonymous server lyric fallback");
+        var filename = string.Concat(("01. " + match.Artist + " - " + match.Title).Select(c => Path.GetInvalidFileNameChars().Contains(c) ? ' ' : c));
+        var local = new Track { Id = "local:auto-lyrics", LocalPath = Path.Combine(Store.Root, filename + ".wav"),
+            Artist = "本地音乐", Title = filename, Duration = match.Duration };
+        Store.Write(lyrics.CachePath(local) + ".json", new List<LyricsDocument> { LyricsService.Parse("[00:00]暂无歌词") });
+        await File.WriteAllTextAsync(Path.ChangeExtension(local.LocalPath, ".lrc"), "[00:00.00]");
+        Stage("untagged local file");
+        var automatic = await lyrics.LoadAsync(local, default);
+        Check(automatic.Any(d => d.Source.StartsWith("网易云") && LyricsService.Usable(d)), "Automatic matching skipped untagged file");
         Check(!api.Netease.LoggedIn && !File.Exists(Path.Combine(Store.Root, "netease-account.json")), "Lyrics created a login session");
         var applied = await lyrics.ApplyMatchAsync(original, match, default); Check(applied.Count > 0, "Anonymous manual match");
-        Store.Write("anonymous-lyrics.json", new { Result = "PASS", AnonymousSearch = true, ServerFallback = true, ManualMatch = true, LoginSaved = false });
+        Store.Write("anonymous-lyrics.json", new { Result = "PASS", AnonymousSearch = true, ServerFallback = true, UntaggedFile = true, ManualMatch = true, LoginSaved = false });
     }
     internal static async Task RunAsync(App app)
     {

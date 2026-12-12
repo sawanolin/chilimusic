@@ -17,27 +17,62 @@ public sealed record LyricsDocument(string Language, List<LyricLine> Lines, stri
 public sealed class LyricsService(NavidromeApiClient api)
 {
     public string CachePath(Track track) => Path.Combine(Store.Root, "cache", "lyrics", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(api.ScopeForId(track.Id) + "\0" + track.Id))) + ".lrc");
+    internal static bool Usable(LyricsDocument document) => document.Lines.Any(line =>
+        !string.IsNullOrWhiteSpace(line.Text) && line.Text.Trim() is not ("暂无歌词" or "暂无歌词。" or "暂无歌词，欢迎补充" or "未找到歌词"));
+    private static List<LyricsDocument> Valid(IEnumerable<LyricsDocument> documents) => documents.Where(Usable).ToList();
     public async Task<List<LyricsDocument>> ApplyMatchAsync(Track original, Track match, CancellationToken ct)
     {
         if (api is not MusicApiClient music) throw new ApiException("当前无法匹配网易云歌词。");
-        var documents = await music.Netease.LyricsAsync(match.Id, ct); if (!documents.Any(d => d.Lines.Any(l => !string.IsNullOrWhiteSpace(l.Text)))) throw new ApiException("这首歌曲没有可用歌词，请选择其他版本。");
+        var documents = Valid(await music.Netease.LyricsAsync(match.Id, ct)); if (documents.Count == 0) throw new ApiException("这首歌曲没有可用歌词，请选择其他版本。");
         documents = documents.Select(d => d with { Source = "网易云 · " + match.Artist + " · " + match.Title }).ToList(); Store.Write(CachePath(original) + ".match.json", documents); return documents;
     }
     public async Task<List<LyricsDocument>> LoadAsync(Track track, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         string custom = CachePath(track);
-        if (File.Exists(custom + ".match.json")) { var manual = Store.Read(custom + ".match.json", new List<LyricsDocument>()); if (manual.Count > 0) return manual; }
-        if (File.Exists(custom)) return [Parse(await ReadTextAsync(custom, ct))];
-        string cached = custom + ".json";
-        if (File.Exists(cached)) { var saved = await Task.Run(() => Store.Read(cached, new List<LyricsDocument>()), ct); if (saved.Count > 0) return saved; }
+        if (File.Exists(custom + ".match.json"))
+        {
+            var manual = Valid(Store.Read(custom + ".match.json", new List<LyricsDocument>()));
+            if (manual.Count > 0) return manual;
+        }
+        async Task<LyricsDocument?> ReadLrc(string path)
+        {
+            if (!File.Exists(path)) return null;
+            try
+            {
+                var parsed = Parse(await ReadTextAsync(path, ct));
+                return Usable(parsed) ? parsed : null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ApiException) { return null; }
+        }
+        if (await ReadLrc(custom) is { } imported) return [imported];
         if (track.IsLocal)
         {
-            var lrc = Path.ChangeExtension(track.LocalPath!, ".lrc");
-            if (File.Exists(lrc)) return [SegmentLyrics(track, Parse(await ReadTextAsync(lrc, ct)))];
-            if (!string.IsNullOrWhiteSpace(track.EmbeddedLyrics)) return [SegmentLyrics(track, Parse(track.EmbeddedLyrics))];
+            if (await ReadLrc(Path.ChangeExtension(track.LocalPath!, ".lrc")) is { } local &&
+                SegmentLyrics(track, local) is { } segment && Usable(segment)) return [segment];
+            if (!string.IsNullOrWhiteSpace(track.EmbeddedLyrics))
+            {
+                var embedded = SegmentLyrics(track, Parse(track.EmbeddedLyrics));
+                if (Usable(embedded)) return [embedded];
+            }
+        }
+        string cached = custom + ".json";
+        if (File.Exists(cached))
+        {
+            var saved = await Task.Run(() => Valid(Store.Read(cached, new List<LyricsDocument>())), ct);
+            if (saved.Count > 0) return saved;
+        }
+        if (track.IsLocal) return await SupplementAsync(track, cached, ct);
+        if (track.IsNetease && api is MusicApiClient music)
+        {
+            try
+            {
+                var documents = Valid(await music.Netease.LyricsAsync(track.Id, ct));
+                if (documents.Count > 0) { Store.Write(cached, documents); return documents; }
+            }
+            catch (ApiException) when (music.Settings.NeteaseLyrics) { }
             return await SupplementAsync(track, cached, ct);
         }
-        if (track.IsNetease && api is MusicApiClient music) { var documents = await music.Netease.LyricsAsync(track.Id, ct); if (documents.Count > 0) Store.Write(cached, documents); return documents; }
         if (api is MusicApiClient disconnected && !disconnected.NavidromeConfigured) return await SupplementAsync(track, cached, ct);
         try
         {
@@ -49,10 +84,11 @@ public sealed class LyricsService(NavidromeApiClient api)
                     if (item.TryGetProperty("line", out var entries)) foreach (var line in entries.EnumerateArray()) lines.Add(new(synced && line.TryGetProperty("start", out var start) && start.TryGetDouble(out var ms) ? ms / 1000 + offset : null, NavidromeApiClient.Text(line, "value")));
                     if (lines.Count > 0) documents.Add(new(NavidromeApiClient.Text(item, "lang", "歌词"), lines.OrderBy(l => l.Time ?? 0).ToList()));
                 }
+            documents = Valid(documents);
             if (documents.Count > 0) { Store.Write(cached, documents); return documents; }
         }
         catch (ApiException) { }
-        try { var root = api is MusicApiClient catalogs ? await catalogs.CallSourceAsync("server", "getLyrics", ct, ("artist", track.Artist), ("title", track.Title)) : await api.CallAsync("getLyrics", ct, ("artist", track.Artist), ("title", track.Title)); if (root.TryGetProperty("lyrics", out var lyric)) { string value = NavidromeApiClient.Text(lyric, "value"); if (value.Length > 0) { List<LyricsDocument> result = [Parse(value)]; Store.Write(cached, result); return result; } } } catch (ApiException) { }
+        try { var root = api is MusicApiClient catalogs ? await catalogs.CallSourceAsync("server", "getLyrics", ct, ("artist", track.Artist), ("title", track.Title)) : await api.CallAsync("getLyrics", ct, ("artist", track.Artist), ("title", track.Title)); if (root.TryGetProperty("lyrics", out var lyric)) { string value = NavidromeApiClient.Text(lyric, "value"); if (value.Length > 0) { List<LyricsDocument> result = Valid([Parse(value)]); if (result.Count > 0) { Store.Write(cached, result); return result; } } } } catch (ApiException) { }
         return await SupplementAsync(track, cached, ct);
     }
     private async Task<List<LyricsDocument>> SupplementAsync(Track track, string cached, CancellationToken ct)
@@ -60,9 +96,19 @@ public sealed class LyricsService(NavidromeApiClient api)
         if (api is not MusicApiClient music || !music.Settings.NeteaseLyrics) return [];
         try
         {
-            var match = await music.Netease.MatchLyricsAsync(track, ct); if (match == null) return [];
-            var docs = (await music.Netease.LyricsAsync(match.Id, ct)).Select(d => d with { Source = "网易云 · " + match.Artist + " · " + match.Title }).ToList();
-            if (docs.Any(d => d.Lines.Any(l => !string.IsNullOrWhiteSpace(l.Text)))) { Store.Write(cached, docs); return docs; }
+            foreach (var match in await music.Netease.FindLyricVersionsAsync(track, ct))
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var docs = Valid(await music.Netease.LyricsAsync(match.Id, ct))
+                        .Select(d => d with { Source = "网易云 · " + match.Artist + " · " + match.Title }).ToList();
+                    ct.ThrowIfCancellationRequested();
+                    if (!music.Settings.NeteaseLyrics) return [];
+                    if (docs.Count > 0) { Store.Write(cached, docs); return docs; }
+                }
+                catch (ApiException) { }
+            }
         }
         catch (ApiException) { }
         return [];

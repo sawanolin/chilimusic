@@ -31,7 +31,7 @@ internal sealed class LyricsView : Grid
         _list.SetValue(ScrollViewer.CanContentScrollProperty, false); _list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled); _list.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
         var panel = new FrameworkElementFactory(typeof(StackPanel)); panel.SetBinding(FrameworkElement.MarginProperty, new Binding(nameof(ContentPadding)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(LyricsView), 1) }); _list.ItemsPanel = new ItemsPanelTemplate(panel);
         var mask = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) }; mask.GradientStops.Add(new(Colors.Transparent, 0)); mask.GradientStops.Add(new(Colors.White, .12)); mask.GradientStops.Add(new(Colors.White, .88)); mask.GradientStops.Add(new(Colors.Transparent, 1)); _list.OpacityMask = mask;
-        Children.Add(UiFactory.ListWithEmptyState(_list, "暂无歌词", "可匹配网易云歌词，或导入 LRC 文件。"));
+        Children.Add(UiFactory.ListWithEmptyState(_list, "暂无歌词", "也可手动匹配或导入 LRC 文件。", new Binding(nameof(vm.LyricsStatus))));
         _list.PreviewMouseWheel += (_, _) => PauseFollowing();
         _list.PreviewMouseDown += (_, _) => PauseFollowing();
         _list.LayoutUpdated += (_, _) => UpdateLineDepth();

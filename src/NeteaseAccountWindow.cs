@@ -33,8 +33,8 @@ internal sealed class NeteaseAccountWindow : DialogShell
         if (quality.SelectedIndex < 0) quality.SelectedIndex = 0;
         quality.SelectionChanged += (_, _) => { if (quality.SelectedIndex >= 0) { vm.Settings.NeteaseQuality = levels[quality.SelectedIndex]; vm.SaveSettings(); } };
         panel.Children.Add(UiFactory.Card("播放音质", quality, UiFactory.Text("按账号权益获取音质，更改后下次播放生效。", 11)));
-        var lyrics = UiFactory.Check("自动补全本地与 Navidrome 歌词", vm.Settings.NeteaseLyrics);
-        lyrics.Checked += (_, _) => { vm.Settings.NeteaseLyrics = true; vm.SaveSettings(); }; lyrics.Unchecked += (_, _) => { vm.Settings.NeteaseLyrics = false; vm.SaveSettings(); };
+        var lyrics = UiFactory.Check("自动搜索并补全缺失的歌词", vm.Settings.NeteaseLyrics);
+        lyrics.Checked += (_, _) => { vm.Settings.NeteaseLyrics = true; vm.SaveSettings(); vm.RetryMissingLyrics(); }; lyrics.Unchecked += (_, _) => { vm.Settings.NeteaseLyrics = false; vm.SaveSettings(); };
         panel.Children.Add(UiFactory.Card("歌词", lyrics, UiFactory.Text("已有歌词优先使用；缺少歌词时按歌名、歌手和时长匹配网易云。", 11)));
         _poll.Tick += async (_, _) => await PollAsync(); _client.AccountChanged += Refresh;
         Loaded += async (_, _) => { Refresh(); if (!_client.LoggedIn && generateLogin) await GenerateAsync(); else _status.Text = _client.LoggedIn ? "已登录，可关闭窗口开始听歌" : "点击扫码登录"; };

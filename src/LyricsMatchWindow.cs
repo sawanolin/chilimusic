@@ -14,7 +14,7 @@ internal sealed class LyricsMatchWindow : DialogShell
     private bool _busy;
     internal LyricsMatchWindow(PlayerViewModel vm) : base("匹配歌词", 650, 530)
     {
-        _vm = vm; _original = vm.Current; _query.Text = vm.Current == null ? "" : vm.Current.Title + " " + vm.Current.Artist;
+        _vm = vm; _original = vm.Current; _query.Text = vm.Current == null ? "" : NeteaseClient.LyricsQuery(vm.Current);
         Body.RowDefinitions.Add(new() { Height = GridLength.Auto }); Body.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) }); Body.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var header = new DockPanel(); var search = UiFactory.Button("搜索", () => _ = SearchAsync(), true); search.Margin = new Thickness(0, 3, 0, 7); _query.Margin = new Thickness(0, 3, 10, 7); DockPanel.SetDock(search, Dock.Right); header.Children.Add(search); header.Children.Add(_query); Body.Children.Add(header);
         _results.ItemTemplate = (DataTemplate)Application.Current.Resources["TrackTemplate"]; _results.Background = System.Windows.Media.Brushes.Transparent;

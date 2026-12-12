@@ -29,14 +29,21 @@ public sealed partial class PlayerViewModel
     private bool _finishCurrent, _stopAfterCurrent;
     public string SleepStatus => _stopAfterCurrent ? "播完当前歌曲停止" : _sleepDeadline is DateTime deadline ? $"{TimeSpan.FromSeconds(Math.Max(0, (deadline - DateTime.Now).TotalSeconds)).ToString(@"h\:mm\:ss")} 后停止{(_finishCurrent ? " · 等当前歌曲结束" : "")}" : "未设置";
     private void ClearLyrics() { _activeLyric = null; LyricLines.Clear(); LyricDocuments = []; LyricsRevision++; LyricsStatus = "正在加载歌词…"; NextLyricText = ""; Changed(nameof(LyricDocuments)); Changed(nameof(LyricsStatus)); Changed(nameof(LyricText)); Changed(nameof(TranslationText)); Changed(nameof(NextLyricText)); }
+    internal void RetryMissingLyrics()
+    {
+        if (Current is { } current && !_playCts.IsCancellationRequested && LyricLines.Count == 0)
+            Run(() => LoadLyricsAsync(current, _generation, _playCts.Token));
+    }
     private async Task LoadLyricsAsync(Track track, int generation, CancellationToken ct)
     {
+        if (generation != _generation || ct.IsCancellationRequested || !ReferenceEquals(Current, track)) return;
         int request = ++_lyricsRequest;
+        LyricsStatus = "正在加载歌词…"; Changed(nameof(LyricsStatus));
         List<LyricsDocument> documents;
         try { documents = await Lyrics.LoadAsync(track, ct); }
         catch (OperationCanceledException) { return; }
         catch (Exception error) { documents = []; Store.Log("WARNING", $"歌词加载失败 {error.GetType().Name}"); }
-        if (generation != _generation || request != _lyricsRequest || ct.IsCancellationRequested) return;
+        if (generation != _generation || !ReferenceEquals(track, Current) || request != _lyricsRequest || ct.IsCancellationRequested) return;
         LyricDocuments = documents; _lyricOffset = _lyricOffsets.GetValueOrDefault(Api.ScopeForId(track.Id) + "\0" + track.Id); Changed(nameof(LyricOffset)); Changed(nameof(LyricDocuments));
         SetLyricDocument(0);
     }

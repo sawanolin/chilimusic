@@ -32,12 +32,64 @@ public sealed partial class NeteaseClient
     {
         var result = new List<Track>(); var list = ids.Select(RawId).Distinct().Take(10000).ToArray();
         foreach (var chunk in list.Chunk(200)) { var root = await RequestAsync("/api/v3/song/detail", new() { ["c"] = JsonSerializer.Serialize(chunk.Select(id => new { id = long.Parse(id) })) }, ct); result.AddRange(Rows(root, "songs").Select(Song)); }
-        return result;
+        var positions = list.Select((id,index) => (id,index)).ToDictionary(pair => "ncm:" + pair.id, pair => pair.index);
+        return result.OrderBy(song => positions.GetValueOrDefault(song.Id, int.MaxValue)).ToList();
+    }
+    private string? _latestLike;
+    private async Task<List<string>> LikeIdsAsync(CancellationToken ct)
+    {
+        await EnsureAccountAsync(ct);
+        var user = UserId;
+        var root = await RequestAsync("/api/song/like/get", new() { ["uid"] = user, ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, ct);
+        if (user != UserId || !LoggedIn) throw new OperationCanceledException();
+        if (!root.TryGetProperty("ids", out var array) || array.ValueKind != JsonValueKind.Array)
+            throw new ApiException("网易云未返回喜欢列表，请稍后刷新。");
+        var ids = array.EnumerateArray().Select(x => x.ToString()).Distinct().ToList();
+        _liked = ids.Select(x => "ncm:" + x).ToHashSet();
+        if (_latestLike != null && ids.Remove(_latestLike)) ids.Insert(0, _latestLike);
+        return ids;
+    }
+
+    private async Task SetLikedAsync(string id, bool star, CancellationToken ct)
+    {
+        await EnsureAccountAsync(ct);
+        var account = UserId;
+        var raw = RawId(id);
+        await VerifyLikeAsync(
+            () => RequestAsync("/api/radio/like", new() { ["trackId"] = long.Parse(raw), ["like"] = star, ["alg"] = "itembased", ["time"] = 3 }, ct),
+            async () =>
+            {
+                if (UserId != account) throw new OperationCanceledException();
+                return (await LikeIdsAsync(ct)).Contains(raw);
+            }, star, ct);
+        if (star) _latestLike = raw;
+        else if (_latestLike == raw) _latestLike = null;
+    }
+
+    internal static async Task VerifyLikeAsync(Func<Task> write, Func<Task<bool>> read, bool expected, CancellationToken ct)
+    {
+        await write();
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (attempt > 0) await Task.Delay(350 * attempt, ct);
+            if (await read() == expected) return;
+        }
+        throw new ApiException("网易云尚未确认红心状态，请刷新「我喜欢的音乐」核对。");
+    }
+
+    public async Task<List<Track>> WallSongsAsync(bool daily, CancellationToken ct)
+    {
+        await EnsureAccountAsync(ct);
+        if (daily)
+        {
+            var root = await RequestAsync("/api/v3/discovery/recommend/songs", new(), ct);
+            return Rows(root.GetProperty("data"), "dailySongs").Select(Song).ToList();
+        }
+        return await DetailsAsync((await LikeIdsAsync(ct)).Take(60), ct);
     }
     private async Task<List<Track>> FavoritesAsync(CancellationToken ct)
     {
-        await EnsureAccountAsync(ct); var root = await RequestAsync("/api/song/like/get", new() { ["uid"] = UserId }, ct);
-        var ids = Rows(root, "ids").Select(x => x.ToString()).ToList(); _liked = ids.Select(id => "ncm:" + id).ToHashSet(); return await DetailsAsync(ids, ct);
+        return await DetailsAsync(await LikeIdsAsync(ct), ct);
     }
     private async Task<List<Track>> PlaylistAsync(string id, int offset, int limit, CancellationToken ct)
     {
@@ -78,13 +130,38 @@ public sealed partial class NeteaseClient
             case "getAlbum":
                 var albumRoot = await RequestAsync("/api/v1/album/" + RawId(Arg("id")), ct: ct); return Json(new { album = new { song = Rows(albumRoot, "songs").Select(Song).ToArray() } });
             case "getPlaylist": return Json(new { playlist = new { entry = await PlaylistAsync(Arg("id"), Int("offset", 0), Int("size", 10000), ct) } });
+            case "cloudRadio":
+                await EnsureAccountAsync(ct);
+                var radio = await RequestAsync("/api/v1/radio/get", new(), ct);
+                return Json(new { radio = new { song = Rows(radio, "data").Select(Song).ToArray() } });
+            case "cloudAlbums":
+                await EnsureAccountAsync(ct);
+                var saved = await RequestAsync("/api/album/sublist", new() { ["limit"] = Int("size", 60), ["offset"] = Int("offset", 0), ["total"] = true }, ct);
+                return Json(new { album = Rows(saved, "data").Select(row => Item(row, "album")).ToArray() });
+            case "cloudDrive":
+                await EnsureAccountAsync(ct);
+                var drive = await RequestAsync("/api/v1/cloud/get", new() { ["limit"] = Int("size", 60), ["offset"] = Int("offset", 0) }, ct);
+                var files = Rows(drive, "data").ToArray();
+                var driveSongs = files.Where(file => file.TryGetProperty("simpleSong", out var song) && song.ValueKind == JsonValueKind.Object)
+                    .Select(file => Song(file.GetProperty("simpleSong"))).ToArray();
+                return Json(new { drive = new { song = driveSongs }, scanned = files.Length });
+            case "cloudQuality":
+                var quality = await RequestAsync("/api/playlist/highquality/list", new() { ["cat"] = "全部", ["limit"] = 50, ["lasttime"] = 0, ["total"] = true }, ct);
+                return Json(new { playlist = Rows(quality, "playlists").Select(row => Item(row, "playlist")).ToArray() });
+            case "cloudCharts":
+                var charts = await RequestAsync("/api/toplist", new(), ct);
+                return Json(new { playlist = Rows(charts, "list").Select(row => Item(row, "playlist")).ToArray() });
+            case "cloudPicks":
+                var picks = await RequestAsync("/api/personalized/playlist", new() { ["limit"] = 30, ["total"] = true, ["n"] = 1000 }, ct);
+                return Json(new { playlist = Rows(picks, "result").Select(row => Item(row, "playlist")).ToArray() });
             case "getPlaylists":
                 await EnsureAccountAsync(ct); var lists = new List<object>();
                 for (int offset = 0; offset < 2000; offset += 100) { var root = await RequestAsync("/api/user/playlist", new() { ["uid"] = UserId, ["limit"] = 100, ["offset"] = offset, ["includeVideo"] = false }, ct); var page = Rows(root, "playlist").ToArray(); lists.AddRange(page.Select(row => Item(row, "playlist"))); if (page.Length < 100) break; }
                 return Json(new { playlists = new { playlist = lists } });
             case "getStarred2": return Json(new { starred2 = new { song = await FavoritesAsync(ct) } });
             case "star": case "unstar":
-                await EnsureAccountAsync(ct); await RequestAsync("/api/radio/like", new() { ["trackId"] = RawId(Arg("id")), ["like"] = endpoint == "star", ["alg"] = "itembased", ["time"] = 3 }, ct); if (endpoint == "star") _liked?.Add(Arg("id")); else _liked?.Remove(Arg("id")); return Json(new { status = "ok" });
+                await SetLikedAsync(Arg("id"), endpoint == "star", ct);
+                return Json(new { status = "ok" });
             case "getDailyRecommendations":
                 await EnsureAccountAsync(ct); var daily = await RequestAsync("/api/v3/discovery/recommend/songs", new(), ct); return Json(new { randomSongs = new { song = Rows(daily.GetProperty("data"), "dailySongs").Select(Song).ToArray() } });
             case "getRecentSongs": return Json(new { recentSongs = new { song = await RecentSongsAsync(ct) } });

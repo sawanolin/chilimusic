@@ -19,6 +19,19 @@ public partial class MainWindow : Window
     public MainWindow(PlayerViewModel vm)
     {
         InitializeComponent(); WindowAppearance.Attach(this); DataContext = vm;
+        vm.Api.Netease.AccountChanged += AccountWallChanged;
+        vm.FavoritesChanged += AccountWallChanged;
+        vm.BrowseArrived += _ => RefreshTide();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.Section)) { _listMode = false; _offset = 0; }
+            if (e.PropertyName is nameof(vm.Section) or nameof(vm.IsBrowsing)) RefreshTide();
+        };
+        IsVisibleChanged += (_, _) => RefreshTide();
+        Closed += (_, _) => { vm.Api.Netease.AccountChanged -= AccountWallChanged; vm.FavoritesChanged -= AccountWallChanged; ClearSea(); _wallRequest?.Cancel(); };
+        SourceInitialized += (_, _) => AttachPreview();
+        Loaded += (_, _) => ApplyGlass();
+        SizeChanged += (_, _) => { if (IsLoaded) ApplyGlass(); };
         LibraryList.AddHandler(Mouse.PreviewMouseDownEvent, new MouseButtonEventHandler(LibraryPointerDown), true);
         LibraryList.AddHandler(Mouse.MouseUpEvent, new MouseButtonEventHandler(LibraryPointerUp), true);
         AllowDrop = true; PreviewDragOver += (_, e) => { if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)) { e.Effects = DragDropEffects.Copy; e.Handled = true; } }; PreviewDrop += (_, e) => { if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)) { var files = (string[])e.Data.GetData(System.Windows.DataFormats.FileDrop); e.Handled = true; Vm.Run(() => Vm.OpenLocalFilesAsync(files)); } };
@@ -59,14 +72,23 @@ public partial class MainWindow : Window
     private void SelectRightClick(object sender, MouseButtonEventArgs e) { if (Row(e.OriginalSource as DependencyObject) is { } row && !row.IsSelected) { if (sender is ListBox list) list.SelectedItems.Clear(); row.IsSelected = true; } }
     public void FocusSearch() { SearchBox.Focus(); }
     public void FocusQueue() { if (!QueueBorder.IsVisible) SetQueueOpen(true); QueueList.Focus(); }
+    internal void ApplyGlass()
+    {
+        int amount = SystemParameters.HighContrast ? 0 : Math.Clamp(Vm.Settings.GlassTransparency, 0, 55);
+        bool blurred = FloatingWindow.Frost(this, amount == 0 ? 0 : 60);
+        GlassBase.Opacity = 1 - amount * (blurred ? .01 : .005);
+        WindowAtmosphere.Opacity = amount == 0 ? 1 : .16;
+        GlassArt.Opacity = amount * .0028;
+        GlassLight.Opacity = amount == 0 ? 0 : Theme.IsDark ? .21 : .78;
+    }
+
     private void Navigate(object sender, RoutedEventArgs e) { _searchTimer.Stop(); Vm.Run(() => Vm.NavigateSectionAsync(((Button)sender).Content.ToString()!)); }
     private void UpdateNavigation()
     {
         foreach (var button in NavigationStack.Children.OfType<Button>())
         {
             bool selected = button.Content.ToString() == Vm.Navigation;
-            if (selected) button.SetResourceReference(Button.BackgroundProperty, "SelectedBrush");
-            else button.ClearValue(Button.BackgroundProperty);
+            button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
             button.SetResourceReference(Button.ForegroundProperty, selected ? "AccentBrush" : "TextBrush");
             button.ApplyTemplate();
             if (button.Template.FindName("Indicator", button) is FrameworkElement indicator)

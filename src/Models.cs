@@ -84,6 +84,7 @@ public sealed class AppSettings
     public bool PrefetchNext { get; set; } = true;
     public bool MiniPinned { get; set; }
     public int MiniTransparency { get; set; } = 18;
+    public int GlassTransparency { get; set; } = 24;
     public int MiniFrost { get; set; } = 60;
     public bool TaskbarEnabled { get; set; } = true;
     public int TaskbarWidth { get; set; } = 316;

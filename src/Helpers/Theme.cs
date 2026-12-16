@@ -25,6 +25,17 @@ public static class Theme
         Application.Current.Resources["SubtleBrush"] = new SolidColorBrush(Blend(Parse(Current.Background), Parse(Current.Text), IsDark ? .07 : .04));
         Application.Current.Resources[System.Windows.SystemColors.ControlBrushKey] = new SolidColorBrush(Parse(Current.Surface));
         Application.Current.Resources["MutedBrush"] = new SolidColorBrush(Readable(Parse(Current.Muted), Parse(Current.Background), Parse(Current.Surface), Parse(Current.Selected)));
+        // Transparent materials use independently tuned light and dark tints.
+        void Material(string key, string start, string end)
+        {
+            var brush = new LinearGradientBrush(Parse(start), Parse(end), 27);
+            brush.Freeze();
+            Application.Current.Resources[key] = brush;
+        }
+        Material("PrismPane", IsDark ? "#46141E2C" : "#61FFFFFF", IsDark ? "#59101A29" : "#29EDF5FF");
+        Material("PrismInput", IsDark ? "#9B0D1520" : "#ADFFFFFF", IsDark ? "#7B1F2533" : "#70F6FCFF");
+        Material("PrismChoice", IsDark ? "#55306F83" : "#C8FFFFFF", IsDark ? "#49454785" : "#7BAEE4F3");
+        Material("PrismTint", IsDark ? "#222AB6B5" : "#408EEAD7", IsDark ? "#23564EBC" : "#32AAB3FF");
         ApplyAccent();
         foreach (var window in Application.Current.Windows.Cast<System.Windows.Window>()) WindowAppearance.Apply(window);
         Updated?.Invoke();

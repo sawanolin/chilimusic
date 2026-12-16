@@ -17,7 +17,8 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     public void Changed([CallerMemberName] string? name = null) { PropertyChanged?.Invoke(this, new(name)); if (name == nameof(PlayGlyph)) { PropertyChanged?.Invoke(this, new(nameof(PlayIcon))); Changed(nameof(IsProgressMoving)); } if (name == nameof(Position)) PropertyChanged?.Invoke(this, new(nameof(PositionText))); if (name == nameof(Duration)) PropertyChanged?.Invoke(this, new(nameof(DurationText))); }
     public AppSettings Settings { get; }
     public MusicApiClient Api { get; }
-    public string CatalogSource { get => Settings.CatalogSource; set { value = value is "netease" or "local" ? value : "navidrome"; if (value == Settings.CatalogSource) return; Settings.CatalogSource = value; SaveSettings(); Changed(); Changed(nameof(IsNeteaseCatalog)); Changed(nameof(IsLocalCatalog)); Changed(nameof(ServerConfigured)); Changed(nameof(CatalogName)); _beforeSearch = null; _browseHistory.Clear(); _browseForward.Clear(); Changed(nameof(CanGoForward)); Changed(nameof(CanGoBack)); Run(() => BrowseAsync(IsLocalCatalog ? "本地音乐" : "最近添加", remember: false)); } }
+    public string CatalogSource { get => Settings.CatalogSource; set { value = value is "netease" or "local" ? value : "navidrome"; if (value == Settings.CatalogSource) return; Settings.CatalogSource = value; SaveSettings(); Changed(); Changed(nameof(IsNeteaseCatalog)); Changed(nameof(IsLocalCatalog)); Changed(nameof(HasDiscovery)); Changed(nameof(ServerConfigured)); Changed(nameof(CatalogName)); _beforeSearch = null; _browseHistory.Clear(); _browseForward.Clear(); Changed(nameof(CanGoForward)); Changed(nameof(CanGoBack)); Run(() => BrowseAsync(IsLocalCatalog ? "本地音乐" : "发现音乐", remember: false)); } }
+    public bool HasDiscovery => !IsLocalCatalog;
     public bool IsNeteaseCatalog => Api.UsingNetease;
     public string CatalogName => IsLocalCatalog ? "本地音乐" : Api.SourceName;
     public bool ServerConfigured => IsLocalCatalog || Api.Configured;
@@ -249,11 +250,43 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     public IReadOnlyList<int> UpcomingIndices(int maximum = 3) => _order.Upcoming(Index, Settings.Mode, maximum);
     public void CycleMode() { Settings.Mode = (PlayMode)(((int)Settings.Mode + 1) % 4); Changed(nameof(ModeText)); Changed(nameof(ModeIcon)); SaveSettings(); PrepareNext(); }
     public void ToggleMute() { Settings.Mute = !Settings.Mute; Player.Set("mute", Settings.Mute ? "yes" : "no"); Changed(nameof(MuteText)); SaveSettings(); }
+    private bool _savingFavorite;
+    internal event Action? FavoritesChanged;
+    internal event Action<string>? FavoriteFeedback;
     public async Task ToggleFavoriteAsync()
     {
-        var track = Current; if (track == null) return; bool star = track.Starred == null; if (!track.IsLocal) await Api.StarAsync(track.Id, star);
-        foreach (var t in Queue.Concat(Results).Concat(_localTracks).Where(t => t.Id == track.Id)) { t.Starred = star ? DateTime.UtcNow.ToString("O") : null; t.NotifyMetadata(); }
-        Changed(nameof(FavoriteGlyph)); SaveQueue(); if (track.IsLocal) SaveLocalLibrary(); Status = star ? "已收藏" : "已取消收藏";
+        var track = Current;
+        if (track == null || _savingFavorite) return;
+        _savingFavorite = true;
+        try
+        {
+            bool star = track.Starred == null;
+            if (!track.IsLocal) await Api.StarAsync(track.Id, star);
+            foreach (var t in Queue.Concat(Results).Concat(_localTracks).Append(track).Where(t => t.Id == track.Id).Distinct())
+            {
+                t.Starred = star ? DateTime.UtcNow.ToString("O") : null;
+                t.NotifyMetadata();
+            }
+            Changed(nameof(FavoriteGlyph));
+            SaveQueue();
+            if (track.IsLocal) SaveLocalLibrary();
+            if (Section is "收藏" or "我喜欢的音乐" && track.IsNetease == IsNeteaseCatalog &&
+                (track.IsLocal == IsLocalCatalog || Section == "收藏"))
+            {
+                if (star && !Results.Any(t => t.Id == track.Id)) Results.Insert(0, track);
+                if (!star) foreach (var row in Results.Where(t => t.Id == track.Id).ToList()) Results.Remove(row);
+                Changed(nameof(BrowseSummary));
+            }
+            FavoritesChanged?.Invoke();
+            Status = star ? "已收藏 · " + track.SourceLabel : "已取消收藏";
+            FavoriteFeedback?.Invoke(Status);
+        }
+        catch (Exception ex)
+        {
+            FavoriteFeedback?.Invoke(ex is ApiException ? ex.Message : "收藏失败，请检查网络后重试");
+            throw;
+        }
+        finally { _savingFavorite = false; }
     }
     public async Task RandomAsync(bool favorites)
     {

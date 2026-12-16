@@ -20,7 +20,7 @@ public sealed class CoverCacheService(NavidromeApiClient api)
             if (File.Exists(path)) { if (DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromMinutes(15)) File.SetLastWriteTimeUtc(path, DateTime.UtcNow); return path; }
             var bytes = await api.CoverAsync(id, ct); if (Decode(bytes, 32) == null) return null;
             var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try { await File.WriteAllBytesAsync(temp, bytes, ct); File.Move(temp, path, true); } finally { if (File.Exists(temp)) File.Delete(temp); }
+            try { await File.WriteAllBytesAsync(temp, bytes, ct); try { File.Move(temp, path); } catch (IOException) when (File.Exists(path)) { /* Concurrent reader already cached the same cover. */ } } finally { if (File.Exists(temp)) File.Delete(temp); }
             lock (_trimLock)
             {
             if (DateTime.UtcNow - _lastTrim < TimeSpan.FromSeconds(15)) return path;
@@ -32,11 +32,11 @@ public sealed class CoverCacheService(NavidromeApiClient api)
         }
         finally { _gate.Release(); }
     }
-    public async Task<BitmapImage?> GetThumbnailAsync(string? id, int limitMb, CancellationToken ct)
+    public async Task<BitmapImage?> GetThumbnailAsync(string? id, int limitMb, CancellationToken ct, int width = 160)
     {
-        if (string.IsNullOrEmpty(id)) return null; string key = Key(id); int generation = _decodeGeneration;
+        if (string.IsNullOrEmpty(id)) return null; string key = Key(id) + ":" + width; int generation = _decodeGeneration;
         lock (_decoded) if (_decoded.TryGetValue(key, out var cached)) return cached;
-        string? path = await GetPathAsync(id, limitMb, ct); var image = await Task.Run(() => Load(path, 160), ct);
+        string? path = await GetPathAsync(id, limitMb, ct); var image = await Task.Run(() => Load(path, width), ct);
         if (image != null) lock (_decoded) { if (generation == _decodeGeneration) { if (_decoded.Count >= 64) _decoded.Remove(_decoded.Keys.First()); _decoded[key] = image; } }
         return image;
     }

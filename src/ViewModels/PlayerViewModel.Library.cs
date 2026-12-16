@@ -93,7 +93,7 @@ public sealed partial class PlayerViewModel
     {
         Settings.LocalView = _browseLocalView = state.LocalView; Changed(nameof(LocalView));
         if (state.Section == "搜索" && _beforeSearch == null) _beforeSearch = _browseHistory.FirstOrDefault(s => s.Section != "搜索");
-        if (state.WasLoading || state.Sort != AlbumSort)
+        if (state.WasLoading || state.Sort != AlbumSort || state.Section is "收藏" or "我喜欢的音乐" or "每日推荐")
         {
             await BrowseAsync(state.Section, state.Query, state.Item, remember: false);
             RestoreFilters(state.Format, state.Artist, state.Album, state.Category);
@@ -129,10 +129,25 @@ public sealed partial class PlayerViewModel
         catch (Exception ex) when (ex is not OperationCanceledException) { if (generation == _browseGeneration) BrowseFailed = true; throw; }
         finally { if (generation == _browseGeneration) IsBrowsing = false; }
     }
+    private (string Server, string User, DateTime Day, List<Track> Tracks)? _dayMix;
+    internal async Task<List<Track>> NavWallSongsAsync(string name, CancellationToken ct)
+    {
+        if (name == "我喜欢的音乐")
+            return NavidromeApiClient.Tracks(await Api.CallSourceAsync("navidrome", "getStarred2", ct), "starred2");
+        string server = Settings.Server, user = Settings.Username;
+        var day = DateTime.Today;
+        if (_dayMix is { } mix && mix.Server == server && mix.User == user && mix.Day == day) return mix.Tracks;
+        var songs = NavidromeApiClient.Tracks(await Api.CallSourceAsync("navidrome", "getRandomSongs", ct, ("size", "40")), "randomSongs");
+        ct.ThrowIfCancellationRequested();
+        _dayMix = (server, user, day, songs);
+        return songs;
+    }
+
     private async Task FetchPageAsync(bool append, int generation, CancellationToken ct)
     {
         List<Track> tracks = []; List<LibraryItem> items = []; bool more = false;
-        if (FetchLocalPage(tracks, items, out more)) { }
+        if (HasDiscovery && Section == "发现音乐" && _browseItem == null) { }
+        else if (FetchLocalPage(tracks, items, out more)) { }
         else if (Section == "搜索" && (SearchScope != "当前来源" || IsLocalCatalog)) more = await FetchScopedSearchAsync(tracks, items, ct);
         else if (_browseItem?.Kind is "local-album" or "local-artist")
         {
@@ -160,7 +175,35 @@ public sealed partial class PlayerViewModel
         }
         else if (_browseItem?.Kind == "local-playlist") tracks.AddRange(Playlists.Local.FirstOrDefault(p => p.Id == _browseItem.Id)?.Tracks ?? []);
         else if (Section == "最近播放" && IsNeteaseCatalog) tracks.AddRange(await Api.Netease.RecentSongsAsync(ct));
+        else if (!IsNeteaseCatalog && !IsLocalCatalog && _browseItem == null && Section is "每日推荐" or "我喜欢的音乐") tracks.AddRange(await NavWallSongsAsync(Section, ct));
         else if (Section == "每日推荐") tracks.AddRange(NavidromeApiClient.Tracks(await Api.CallAsync("getDailyRecommendations", ct), "randomSongs"));
+        else if (IsNeteaseCatalog && _browseItem == null && Section == "私人 FM")
+        {
+            tracks.AddRange(NavidromeApiClient.Tracks(await Api.CallAsync("cloudRadio", ct), "radio"));
+            more = tracks.Count > 0;
+        }
+        else if (IsNeteaseCatalog && _browseItem == null && Section == "收藏专辑")
+        {
+            var saved = await Api.CallAsync("cloudAlbums", ct, ("size", PageSize.ToString()), ("offset", _albumOffset.ToString()));
+            Rows(saved, "album", "album", items);
+            _albumOffset += items.Count;
+            more = items.Count == PageSize;
+        }
+        else if (IsNeteaseCatalog && _browseItem == null && Section == "音乐云盘")
+        {
+            var drive = await Api.CallAsync("cloudDrive", ct, ("size", PageSize.ToString()), ("offset", _songOffset.ToString()));
+            tracks.AddRange(NavidromeApiClient.Tracks(drive, "drive"));
+            int scanned = drive.GetProperty("scanned").GetInt32();
+            _songOffset += scanned;
+            more = scanned == PageSize;
+        }
+        else if (IsNeteaseCatalog && _browseItem == null && Section is "推荐歌单" or "排行榜" or "精品歌单")
+        {
+            var root = await Api.CallAsync(Section == "排行榜" ? "cloudCharts" : Section == "精品歌单" ? "cloudQuality" : "cloudPicks", ct);
+            Rows(root, "playlist", "playlist", items);
+        }
+        else if (IsNeteaseCatalog && Section is "我喜欢的音乐" or "收藏")
+            tracks.AddRange(NavidromeApiClient.Tracks(await Api.CallAsync("getStarred2", ct), "starred2"));
         else if (Section == "收藏") tracks.AddRange((Api.Configured ? await Api.StarredAsync() : []).Concat(_localTracks.Where(t => t.Starred != null)));
         else if (Section == "随机") tracks.AddRange(Api.Configured ? await Api.RandomAsync() : _localTracks.OrderBy(_ => Random.Shared.Next()));
         else if (Api.Configured)

@@ -17,3 +17,8 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'licenses') -Destination $OutputD
 $imageDirectory = Join-Path $OutputDirectory 'docs\images'
 New-Item -ItemType Directory -Path $imageDirectory -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\images\main-product.png'),(Join-Path $projectRoot 'docs\images\immersive-player.png'),(Join-Path $projectRoot 'docs\images\taskbar-playing.png'),(Join-Path $projectRoot 'docs\images\tray-menu.png'),(Join-Path $projectRoot 'docs\images\mini-player.png') -Destination $imageDirectory -Force
+
+Copy-Item -LiteralPath (Join-Path $projectRoot '新版说明.md') -Destination $OutputDirectory
+$taskbarDirectory = Join-Path $OutputDirectory 'taskbar'
+New-Item -ItemType Directory -Path $taskbarDirectory -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $projectRoot 'taskbar/chilimusic-bloom.wh.cpp') -Destination $taskbarDirectory

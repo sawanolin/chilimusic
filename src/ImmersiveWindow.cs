@@ -18,9 +18,28 @@ internal sealed class ImmersiveWindow : Window
     internal ListBox QueueList { get; }
     internal LyricsView Lyrics { get; }
     internal PlaybackSeekSlider SeekSlider { get; }
+    private IntPtr _slotHandle;
+    internal void ConfigureSlot() => MainWindow.RegisterSlot(_slotHandle, ((App)Application.Current).Vm);
+    private IntPtr SlotMessage(IntPtr hwnd, int message, IntPtr position, IntPtr size, ref bool handled)
+    {
+        if (message == 0x8413 && IsVisible)
+        {
+            handled = true;
+            ((App)Application.Current).SetTaskbarSlot(position, size);
+        }
+        return IntPtr.Zero;
+    }
     internal ImmersiveWindow(PlayerViewModel vm)
     {
-        Title = "chilimusic · 正在播放"; Width = Math.Min(1100, SystemParameters.WorkArea.Width - 20); Height = Math.Min(760, SystemParameters.WorkArea.Height - 20); MinWidth = 860; MinHeight = 600;
+        // The layout extension uses the native title to locate the visible playback host.
+        Title = "chilimusic";
+        SourceInitialized += (_, _) =>
+        {
+            _slotHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            System.Windows.Interop.HwndSource.FromHwnd(_slotHandle)?.AddHook(SlotMessage);
+            ConfigureSlot();
+        };
+        Width = Math.Min(1100, SystemParameters.WorkArea.Width - 20); Height = Math.Min(760, SystemParameters.WorkArea.Height - 20); MinWidth = 860; MinHeight = 600;
         DataContext = vm; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; WindowStartupLocation = WindowStartupLocation.CenterScreen; ResizeMode = ResizeMode.CanResize;
         SetResourceReference(ForegroundProperty, "TextBrush"); SetResourceReference(FontFamilyProperty, "AppFont");
         WindowChrome.SetWindowChrome(this, new() { CaptionHeight = 44, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false });
@@ -67,7 +86,7 @@ internal sealed class ImmersiveWindow : Window
         var title = new TextBlock { TextAlignment = TextAlignment.Center, FontSize = 27, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 20, 0, 7), TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 78 }; title.SetBinding(TextBlock.TextProperty, new Binding("Title")); title.SetBinding(ToolTipProperty, new Binding("Title")); record.Children.Add(title);
         var artist = new TextBlock { TextAlignment = TextAlignment.Center, FontSize = 15, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 5) }; artist.SetBinding(TextBlock.TextProperty, new Binding("Artist")); record.Children.Add(artist);
         var album = new TextBlock { TextAlignment = TextAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis }; album.SetBinding(TextBlock.TextProperty, new Binding("Album")); album.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); record.Children.Add(album);
-        var format = new TextBlock { FontSize = 10 }; format.SetBinding(TextBlock.TextProperty, new Binding("Current.Format")); var badge = new Border { Child = format, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Padding = new Thickness(7, 3, 7, 3), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) }; badge.SetResourceReference(Border.BorderBrushProperty, "AccentBrush"); badge.SetBinding(ToolTipProperty, new Binding("AudioInfo")); record.Children.Add(badge); content.Children.Add(record);
+        var format = new TextBlock { FontSize = 10 }; format.SetBinding(TextBlock.TextProperty, new Binding("Current.Format")); var badge = new Border { Child = format, Background = new SolidColorBrush(Color.FromArgb(52,255,255,255)), CornerRadius = new CornerRadius(12), Padding = new Thickness(7, 3, 7, 3), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) }; badge.SetBinding(ToolTipProperty, new Binding("AudioInfo")); record.Children.Add(badge); content.Children.Add(record);
         void FitArtwork() { double size = Math.Clamp(Math.Min(record.ActualWidth / 1.26, content.ActualHeight - 174), 120, 360);
             artwork.Width = size * 1.26; artwork.Height = size; }
         content.SizeChanged += (_, _) => FitArtwork(); record.SizeChanged += (_, _) => FitArtwork();
@@ -78,9 +97,23 @@ internal sealed class ImmersiveWindow : Window
         var elapsed = Time("PositionText", HorizontalAlignment.Left); var duration = Time("DurationText", HorizontalAlignment.Right); Grid.SetRow(elapsed, 1); Grid.SetRow(duration, 1); progress.Children.Add(elapsed); progress.Children.Add(duration);
         var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; var previous = MakeIcon("\uE892", "上一首", null, 42, 24); previous.Command = vm.PreviousCommand; previous.Margin = new Thickness(0, 0, 12, 0); controls.Children.Add(previous);
         var play = MakeIcon("", "播放 / 暂停", null, 62, 29); play.Command = vm.ToggleCommand; play.SetBinding(ContentProperty, new Binding("PlayIcon")); play.SetResourceReference(StyleProperty, "CirclePlay"); controls.Children.Add(play);
-        var next = MakeIcon("\uE893", "下一首", null, 42, 24); next.Command = vm.NextCommand; next.Margin = new Thickness(12, 0, 0, 0); controls.Children.Add(next); Grid.SetRow(controls, 1); footer.Children.Add(controls);
+        var next = MakeIcon("\uE893", "下一首", null, 42, 24); next.Command = vm.NextCommand; next.Margin = new Thickness(12, 0, 0, 0); controls.Children.Add(next); var dock = new Border { Child = controls, CornerRadius = new(36), Padding = new(14,3,14,3),
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        dock.SetResourceReference(Border.BackgroundProperty, "PrismPane");
+        Grid.SetRow(dock, 1); footer.Children.Add(dock);
         var mode = MakeIcon("", "切换播放模式", null, 36, 20); mode.Command = vm.ModeCommand; mode.SetBinding(ContentProperty, new Binding("ModeIcon")); mode.SetBinding(ToolTipProperty, new Binding("ModeText")); mode.Margin = new Thickness(0, 0, 12, 0); controls.Children.Insert(0, mode);
         var favorite = MakeIcon("", "收藏 / 取消收藏", null, 36, 24); favorite.FontFamily = new FontFamily("Segoe UI Symbol"); favorite.Command = vm.FavoriteCommand; favorite.SetBinding(ContentProperty, new Binding("FavoriteGlyph")); favorite.SetResourceReference(ForegroundProperty, "AccentBrush"); favorite.Margin = new Thickness(12, 0, 0, 0); controls.Children.Add(favorite);
+        var notice = new System.Windows.Controls.ToolTip { PlacementTarget = favorite, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+        var expiry = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        expiry.Tick += (_, _) => { expiry.Stop(); notice.IsOpen = false; };
+        void Feedback(string message)
+        {
+            if (!IsVisible) return;
+            notice.Content = message; notice.IsOpen = true;
+            expiry.Stop(); expiry.Start();
+        }
+        vm.FavoriteFeedback += Feedback;
+        Closed += (_, _) => { expiry.Stop(); notice.IsOpen = false; vm.FavoriteFeedback -= Feedback; };
         var utilities = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right }; var mute = MakeIcon("\uE767", "静音", null, 36, 21); mute.Command = vm.MuteCommand; utilities.Children.Add(mute); var volume = new Slider { Minimum = 0, Maximum = 100, Width = 78, Margin = new Thickness(5, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "音量" }; volume.SetBinding(RangeBase.ValueProperty, new Binding("Volume") { Mode = BindingMode.TwoWay }); utilities.Children.Add(volume);
         var queue = MakeIcon("\uE8F1", "播放队列", null, 40, 22); utilities.Children.Add(queue); Grid.SetRow(utilities, 1); footer.Children.Add(utilities);
         QueueList = new ListBox { ItemsSource = vm.Queue, ItemTemplate = (DataTemplate)Application.Current.Resources["TrackTemplate"], BorderThickness = new Thickness(0), Height = 280, Background = Brushes.Transparent }; QueueList.SetResourceReference(FontFamilyProperty, "AppFont"); QueueList.SetResourceReference(ForegroundProperty, "TextBrush");

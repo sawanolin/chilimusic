@@ -29,7 +29,7 @@ internal static class FloatingWindow
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero || window.ActualWidth <= 0 || window.ActualHeight <= 0) return false;
-        if (strength > 0)
+        if (strength > 0 && window.WindowState != System.Windows.WindowState.Maximized)
         {
             double scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
             int d = (int)Math.Round(36 * scale);
@@ -48,3 +48,4 @@ internal static class FloatingWindow
         catch (EntryPointNotFoundException) { return false; }
     }
 }
+

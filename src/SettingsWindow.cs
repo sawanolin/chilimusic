@@ -10,6 +10,7 @@ public partial class SettingsWindow : Window
         InitializeComponent(); WindowAppearance.Attach(this); _vm = vm;
         _options = new(vm);
         foreach (var page in new[] { "快捷键" }) if (_options.Page(page) is System.Windows.Controls.Border card && card.Child is System.Windows.Controls.StackPanel panel) panel.Children.Add(UiFactory.Button("更多快捷键与文件打开设置…", () => new ProductOptionsWindow(vm) { Owner = this }.ShowDialog())); AudioOptions.Content = _options.Page("音频输出"); TaskbarOptions.Content = _options.Page("任务栏"); HotkeyOptions.Content = _options.Page("快捷键"); FolderOptions.Content = _options.Page("本地音乐目录"); CacheOptions.Content = _options.Page("离线缓存"); AppearanceOptions.Content = _options.AccentOption;
+        GlassSlider.Value = vm.Settings.GlassTransparency;
         ThemeBox.ItemsSource = ThemeCatalog.Choices; ThemeBox.SelectedValuePath = "Id"; ThemeBox.SelectedValue = ThemeCatalog.Normalize(vm.Settings.Theme);
         var remotePage = new System.Windows.Controls.StackPanel(); remotePage.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextBrush"); remotePage.Children.Add(UiFactory.Card("手机遥控", UiFactory.Text("手机与电脑连接同一局域网，扫码后输入配对码。默认由电脑播放，也可切换到手机。", 11), UiFactory.Button("打开手机遥控", () => ((App)Application.Current).ShowRemote(), true)));
         SettingsTabs.Items.Add(new System.Windows.Controls.TabItem { Header = "手机遥控", Content = new System.Windows.Controls.ScrollViewer { Content = remotePage, Padding = new Thickness(20), VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto } });
@@ -35,6 +36,7 @@ public partial class SettingsWindow : Window
             {
                 copy.Remember = RememberCheck.IsChecked == true; copy.ProtectedPassword = copy.Remember ? CredentialService.Protect(password) : null;
                 copy.StartWithWindows = StartupCheck.IsChecked == true; copy.StartInTray = TrayCheck.IsChecked == true; copy.CloseToTray = CloseCheck.IsChecked == true; copy.NotifyTrack = NotifyCheck.IsChecked == true; copy.Exclusive = ExclusiveCheck.IsChecked == true; copy.Theme = ThemeBox.SelectedValue as string ?? "System";
+                copy.GlassTransparency = (int)GlassSlider.Value;
                 _options.Apply(copy);
                 if (copy.StartWithWindows != _vm.Settings.StartWithWindows) Store.SetStartup(copy.StartWithWindows);
                 _vm.UpdateSettings(copy, password); Close(); ((App)Application.Current).ShowMini();

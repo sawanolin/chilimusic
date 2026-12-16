@@ -6,6 +6,21 @@ $nativeDirectory = Join-Path $projectRoot 'src\Native'
 $target = Join-Path $nativeDirectory 'mpv-2.dll'
 $expected = '525D5F99A484F0DDCA2FD00F3F3E0402733F2218A22BE522FACBCDF09EA70088'
 if ((Test-Path -LiteralPath $target) -and (Get-FileHash -LiteralPath $target).Hash -eq $expected) { return }
+# The upstream nightly archive expired. Only use the previous installer on
+# disposable GitHub-hosted Windows runners, never on developer machines.
+if (!$ArchivePath -and $env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+ $setup = Join-Path $env:RUNNER_TEMP 'chilimusic-1.3.9-setup-x64.exe'
+ $previous = Join-Path $env:RUNNER_TEMP 'chilimusic-1.3.9'
+ Invoke-WebRequest -Uri 'https://github.com/sawanolin/chilimusic/releases/download/v1.3.9/chilimusic-1.3.9-setup-x64.exe' -OutFile $setup
+ if ((Get-FileHash $setup).Hash -ne 'D0651C7B960A7E5A27FA557DB7CDB2310A52CC54E35DB5830AE1A8CFABAF289E') { throw 'Previous installer SHA256 mismatch' }
+ $proc = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS','/TASKS=',('/DIR="'+$previous+'"')) -WindowStyle Hidden -Wait -PassThru
+ if ($proc.ExitCode -ne 0) { throw "Previous installer failed ($($proc.ExitCode))" }
+ $dll = Join-Path $previous 'mpv-2.dll'
+ if ((Get-FileHash $dll).Hash -ne $expected) { throw 'libmpv SHA256 mismatch' }
+ New-Item -ItemType Directory -Path $nativeDirectory -Force | Out-Null
+ Copy-Item -LiteralPath $dll -Destination $target -Force
+ return
+}
 $extractor = Get-Command 7z -ErrorAction SilentlyContinue
 $extractorPath = if ($extractor) { $extractor.Source } else { $null }
 if (-not $extractorPath) {

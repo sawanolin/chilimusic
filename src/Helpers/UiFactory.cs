@@ -51,7 +51,7 @@ internal static class UiFactory
     public static Border Card(string heading, params UIElement[] children)
     {
         var panel = new StackPanel(); panel.Children.Add(new TextBlock { Text = heading, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 10) }); foreach (var child in children) panel.Children.Add(child);
-        var border = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(20), Margin = new Thickness(0, 0, 0, 20), Child = panel }; border.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); border.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); return border;
+        var border = new Border { CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(0), Padding = new Thickness(20), Margin = new Thickness(0, 0, 0, 20), Child = panel }; border.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); border.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); return border;
     }
 }
 

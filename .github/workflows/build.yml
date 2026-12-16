@@ -41,3 +41,25 @@ jobs:
         with:
           name: chilimusic-installer-x64
           path: release/
+
+  release-140:
+    needs: build
+    if: >-
+      github.event_name == 'push' && github.repository == 'sawanolin/chilimusic' &&
+      github.ref == 'refs/heads/main' &&
+      startsWith(github.event.head_commit.message, 'release: chilimusic 1.4.0 (#1)')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: chilimusic-installer-x64
+      - name: Publish verified Windows installer for v1.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create v1.4.0 chilimusic-1.4.0-setup-x64.exe SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "chilimusic 1.4.0" \
+            --notes "一体化琉璃界面、可拖动的流动专辑墙、网易云红心同步修复与可选 Windhawk 任务栏扩展。Windows x64，需要 .NET 8 Desktop Runtime。任务栏原位展开需手动启用安装目录下的 taskbar/chilimusic-bloom.wh.cpp。"

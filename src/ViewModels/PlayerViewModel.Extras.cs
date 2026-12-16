@@ -92,7 +92,7 @@ public sealed partial class PlayerViewModel
             foreach (var track in Queue.Concat(Results).Where(t => t.IsNetease).Distinct()) { track.Starred = Api.Netease.IsLiked(track.Id) == true ? "liked" : null; track.NotifyMetadata(); }
             RefreshTrack();
             if (Current is { } current && LyricLines.Count == 0 && Api.Netease.LoggedIn) Run(() => LoadLyricsAsync(current, _generation, _playCts.Token));
-            if (IsNeteaseCatalog && Section is "收藏" or "歌单" or "每日推荐" or "最近播放") Run(() => BrowseAsync(Section));
+            if (IsNeteaseCatalog && Section is "收藏" or "我喜欢的音乐" or "私人 FM" or "音乐云盘" or "收藏专辑" or "歌单" or "每日推荐" or "最近播放") Run(() => BrowseAsync(Section));
         }
         if (_dispatcher.CheckAccess()) Apply(); else _dispatcher.BeginInvoke(Apply);
     }

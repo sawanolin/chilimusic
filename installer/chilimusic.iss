@@ -1,5 +1,5 @@
 #ifndef AppVersion
-#define AppVersion "1.3.9"
+#define AppVersion "1.4.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist"
@@ -56,6 +56,8 @@ Name: "fileassociation"; Description: "注册为音乐文件打开候选"; Group
 Name: "foldercontext"; Description: "添加文件夹右键播放入口"; GroupDescription: "Windows 集成："; Flags: unchecked
 
 [Files]
+Source: "{#Payload}新版说明.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}taskbar\chilimusic-bloom.wh.cpp"; DestDir: "{app}\taskbar"; Flags: ignoreversion
 Source: "{#Payload}chilimusic.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}chilimusic.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}chilimusic.deps.json"; DestDir: "{app}"; Flags: ignoreversion

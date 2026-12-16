@@ -7,3 +7,18 @@
 
 /* Sonora-inspired shared spacing and transport. Colors are supplied by the desktop theme. */
 .tabs{background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:0 0 8px;gap:8px}.tabs button{border-radius:6px}.card{border-radius:8px}.artwork{border:0;border-radius:0;box-shadow:0 16px 40px #0002}.song-row{padding:11px 0}.song-title{font-weight:500}.primary{border-radius:6px}.song-heading h1{font-size:26px;letter-spacing:-.5px}.lyric-line{font-size:25px;font-weight:600;line-height:1.5;padding:18px 8px;opacity:.38;transition:opacity .25s,filter .25s;filter:blur(.6px);text-align:left}.lyric-line.active{font-size:25px;font-weight:700;opacity:1;filter:none}.lyric-line small{font-size:14px;line-height:1.6;margin-top:10px;opacity:.8}.lyrics-lines{mask-image:linear-gradient(transparent,#000 20%,#000 80%,transparent);-webkit-mask-image:linear-gradient(transparent,#000 20%,#000 80%,transparent)}
+
+/* Match desktop lenses without changing touch targets or keyboard focus. */
+body { background-image:linear-gradient(128deg,#51d6bd1e,transparent 45%,#9188fc21); background-attachment:fixed }
+.card,.tabs { border:0; border-radius:20px; background:color-mix(in srgb,var(--surface) 69%,transparent); backdrop-filter:blur(18px) }
+.tabs { padding:4px }
+.artwork { border-radius:21px }
+button,.tabs button,.primary,.load-more,.lyrics-toggle { border:0; border-radius:18px }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  button:enabled:hover {
+    background-image:linear-gradient(115deg,transparent 25%,#74d9ed44 42%,#ffffff65 50%,#a498ff30 57%,transparent 75%);
+    background-size:300% 100%;
+    animation:refraction .82s ease-out both
+  }
+  @keyframes refraction { from { background-position:100% 50% } to { background-position:0 50% } }
+}

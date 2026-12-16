@@ -44,7 +44,7 @@ internal static class WindowAppearance
     {
         if (window.Content is Border surface && surface.Child is FrameworkElement content)
         {
-            double radius = window.WindowState == WindowState.Maximized ? 0 : 10;
+            double radius = window.WindowState == WindowState.Maximized ? 0 : window is MainWindow ? 18 : 10;
             surface.CornerRadius = new CornerRadius(radius);
             double inner = Math.Max(0, radius - surface.BorderThickness.Left);
             if (content.ActualWidth > 0 && content.ActualHeight > 0)

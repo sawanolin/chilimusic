@@ -2,9 +2,9 @@
  <StackPanel x:Name="RootPanel">
   <StackPanel x:Name="ControlRow" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,4">
    <Button Content="&#xE8B1;" Style="{StaticResource IconButton}" Command="{Binding ShuffleCommand}" ToolTip="开启 / 关闭随机播放" Foreground="{DynamicResource TextBrush}" Opacity=".76"/>
-   <Button Content="&#xE892;" Style="{StaticResource IconButton}" Command="{Binding PreviousCommand}" ToolTip="上一首" Margin="8,2"/>
+   <Button Content="&#xE892;" Style="{StaticResource IconButton}" Command="{Binding PreviousCommand}" ToolTip="上一首" Margin="10,2"/>
    <Button Content="{Binding PlayIcon}" Style="{StaticResource CirclePlay}" Command="{Binding ToggleCommand}" ToolTip="播放 / 暂停"/>
-   <Button Content="&#xE893;" Style="{StaticResource IconButton}" Command="{Binding NextCommand}" ToolTip="下一首" Margin="8,2"/>
+   <Button Content="&#xE893;" Style="{StaticResource IconButton}" Command="{Binding NextCommand}" ToolTip="下一首" Margin="10,2"/>
    <Button Content="{Binding ModeIcon}" Style="{StaticResource IconButton}" Command="{Binding ModeCommand}" ToolTip="{Binding ModeText}" Foreground="{DynamicResource TextBrush}" Opacity=".76"/>
   </StackPanel>
   <Grid Margin="0,3,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions><TextBlock Style="{StaticResource WhenTrackSelected}" Text="{Binding PositionText}" Foreground="{DynamicResource TextBrush}" Opacity=".76" FontSize="11" VerticalAlignment="Center"/><Border Grid.Column="1" Height="3" CornerRadius="2" Background="{DynamicResource BorderBrush}" VerticalAlignment="Center"/>

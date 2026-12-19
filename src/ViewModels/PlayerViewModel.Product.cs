@@ -70,7 +70,7 @@ public sealed partial class PlayerViewModel
     {
         var generation = _browseGeneration; var songs = Results.ToList();
         // Complete the active result set without changing its navigation or viewport.
-        if (HasMore)
+        if (HasMore && !(IsNeteaseCatalog && (IsSearch || Section == "私人 FM" || BrowseItem?.Kind == "artist")))
         {
             var state = CaptureBrowseState();
             while (HasMore && generation == _browseGeneration)
@@ -93,7 +93,7 @@ public sealed partial class PlayerViewModel
     private bool _completingFilter;
     private async Task CompleteFilterAsync()
     {
-        if (_completingFilter || !HasMore || FormatFilter == "全部格式" && ArtistFilter.Length == 0 && AlbumFilter.Length == 0) return;
+        if (IsNeteaseCatalog && Section == "私人 FM" || _completingFilter || !HasMore || FormatFilter == "全部格式" && ArtistFilter.Length == 0 && AlbumFilter.Length == 0) return;
         _completingFilter = true; int generation = _browseGeneration;
         try { while (HasMore && generation == _browseGeneration) { int count = Results.Count + Library.Count; await LoadMoreAsync(); if (Results.Count + Library.Count == count) break; } }
         finally { _completingFilter = false; }
@@ -114,7 +114,8 @@ public sealed partial class PlayerViewModel
         var bands = new[] { 31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 };
         var values = Settings.Equalizer.Length == 10 ? Settings.Equalizer : new double[10];
         string filters = Settings.EqualizerEnabled ? string.Join(",", bands.Select((hz, i) => $"lavfi=[equalizer=f={hz}:t=o:w=1:g={Math.Clamp(values[i], -12, 12).ToString(System.Globalization.CultureInfo.InvariantCulture)}]")) + ",lavfi=[alimiter=limit=0.95:level=false]" : "";
-        Player.Set("af", filters); Changed(nameof(DetailedOutput));
+        var roomFilters=string.Join(",",Room.Filters().Select(f=>$"lavfi=[{f}]"));
+        Player.Set("af",string.Join(",",new[]{roomFilters,filters}.Where(x=>x.Length!=0))); Changed(nameof(DetailedOutput));
     }
     public void ApplyLyricAppearance()
     {

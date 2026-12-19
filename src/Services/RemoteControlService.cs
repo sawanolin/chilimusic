@@ -31,14 +31,15 @@ internal sealed partial class RemoteControlService : IDisposable
     private readonly DispatcherTimer _lease = new() { Interval = TimeSpan.FromSeconds(5) };
     public RemoteControlService(PlayerViewModel vm) { _vm = vm; vm.Queue.CollectionChanged += QueueChanged; _lease.Tick += (_, _) => { if (!_vm.MobileOutput || !_vm.MobilePlaying || _mobileOwner == null) return; lock (_auth) { if (!_sessions.TryGetValue(_mobileOwner, out var last) || DateTime.UtcNow - last > TimeSpan.FromSeconds(20)) { _vm.PausePlayback(); _vm.Status = "手机连接中断，已保留播放进度；重连后点击播放"; } } }; _lease.Start(); }
     private void QueueChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => _revision++;
-    public void Start(int port = 47831)
+    public void Start(int port = 47831,bool loopback=false)
     {
         if (Running) return;
-        var server = new LanHttpServer(RouteAsync); server.Start(port); ResetPairing(); _server = server;
+        var server = new LanHttpServer(RouteAsync); server.Start(port,loopback); ResetPairing(); _server = server;
     }
-    public void Stop() { if (!((App)Application.Current).Exiting && _vm.MobileOutput) { _vm.PausePlayback(); _vm.Run(() => _vm.SetMobileOutputAsync(false)); } _mobileOwner = null; _server?.Dispose(); _server = null; lock (_auth) { _sessions.Clear(); _code = ""; } _tracks.Clear(); _keys.Clear(); _albums.Clear(); _contexts.Clear(); }
+    public void Stop() { ((App)Application.Current).RemotePlayback(false); if (!((App)Application.Current).Exiting && _vm.MobileOutput) { _vm.PausePlayback(); _vm.Run(() => _vm.SetMobileOutputAsync(false)); } _mobileOwner = null; _server?.Dispose(); _server = null; lock (_auth) { _sessions.Clear(); _code = ""; } _tracks.Clear(); _keys.Clear(); _albums.Clear(); _contexts.Clear(); }
     public void ResetPairing()
     {
+        ((App)Application.Current).RemotePlayback(false);
         if (_vm.MobileOutput) { _vm.PausePlayback(); _vm.Run(() => _vm.SetMobileOutputAsync(false)); }
         _mobileOwner = null;
         _contexts.Clear();
@@ -72,13 +73,22 @@ internal sealed partial class RemoteControlService : IDisposable
         }
         if (path == "/api/info" && request.Method == "GET") return Result(await Ui(() => new { colors = Theme.WebColors(), theme = Theme.Current.Name, dark = Theme.IsDark }));
         if (request.Method == "POST" && (!request.Headers.TryGetValue("Content-Type", out var type) || !type.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))) return Error("请使用网页控制", 400);
-        if (path == "/api/pair" && request.Method == "POST") return Pair(request);
+        if (path == "/api/pair" && request.Method == "POST") {
+            var pair=Pair(request);
+            if (pair.Status==200) await Ui(()=>{ ((App)Application.Current).RemotePlayback(true); return true; });
+            return pair;
+        }
         if (!path.StartsWith("/api/")) return Error("页面不存在", 404);
         if (path == "/api/audio" && request.Method == "GET") return await AudioAsync(request, query, ct);
         if (!Authorized(request)) return Error("请先配对", 401);
         try
         {
             if (path == "/api/state" && request.Method == "GET") return Result(await Ui(() => State(request.Headers["X-Chili-Token"])));
+            if (path=="/api/wall" && request.Method=="GET")
+                return await Ui(()=> Desktop is { WallActive:true } w && int.TryParse(query.GetValueOrDefault("panel"),out var i) ?
+                    Result(w.WallSlice(i,t=>Song(t))) : Error("请先在电脑上打开专辑墙",409));
+            if (path=="/api/tuning" && request.Method=="GET")
+                return await Ui(()=>Result(new { revision=_vm.TuningRevision, room=_vm.Room, labels=ListeningRoom.Labels, tips=ListeningRoom.Tips, undo=_vm.CanUndo, measuring=_vm.Measuring }));
             if (path == "/api/lyrics" && request.Method == "GET") return Result(await Ui(() => new { key = _vm.Current == null ? "" : Key(_vm.Current), revision = _vm.LyricsRevision, status = _vm.LyricsStatus, offset = _vm.LyricOffset, lines = _vm.LyricLines.Take(4000).Select(l => new { time = l.Time, text = l.Text, translation = l.Translation }).ToArray() }));
             if (path == "/api/queue" && request.Method == "GET") return Result(await Ui(() => { int offset = Offset(query); return new { revision = _revision, total = _vm.Queue.Count, offset, tracks = _vm.Queue.Skip(offset).Take(100).Select((t, i) => Song(t, offset + i)).ToArray() }; }));
             if (path == "/api/library" && request.Method == "GET") return Result(await UiAsync(() => LibraryAsync(query, ct)));
@@ -92,6 +102,7 @@ internal sealed partial class RemoteControlService : IDisposable
                 string token = request.Headers["X-Chili-Token"];
                 await UiAsync(async () => { if (_mobileOwner == token) { _vm.PausePlayback(); await _vm.SetMobileOutputAsync(false); _mobileOwner = null; } return true; });
                 lock (_auth) _sessions.Remove(token);
+                if (Devices==0) await Ui(()=>{ ((App)Application.Current).RemotePlayback(false); return true; });
                 return Result(new { ok = true });
             }
             if (path == "/api/command" && request.Method == "POST")
@@ -131,7 +142,7 @@ internal sealed partial class RemoteControlService : IDisposable
         if (_tracks.Count >= 14000) throw new ApiException("曲库较大，请重新连接手机遥控。");
         key = Guid.NewGuid().ToString("N"); _keys[track] = key; _tracks[key] = track; return key;
     }
-    private static string? LocalCoverPath(Track track) => track.EmbeddedCoverPath ?? new[] { "cover.jpg", "folder.jpg", "cover.png", "folder.png" }.Select(n => Path.Combine(Path.GetDirectoryName(track.LocalPath!)!, n)).FirstOrDefault(File.Exists);
+    internal static string? LocalCoverPath(Track track) => track.EmbeddedCoverPath ?? new[] { "cover.jpg", "folder.jpg", "cover.png", "folder.png" }.Select(n => Path.Combine(Path.GetDirectoryName(track.LocalPath!)!, n)).FirstOrDefault(File.Exists);
     private object Song(Track track, int? index = null) => new { key = Key(track), index, title = track.Title, artist = track.Artist, album = track.Album, duration = track.Duration, startOffset = track.StartOffset, endOffset = track.EndOffset, format = track.Format, preview = track.Preview, local = track.IsLocal, favorite = track.Starred != null, cover = track.IsLocal ? LocalCoverPath(track) != null || _vm.Current == track && _vm.Cover != null : !string.IsNullOrEmpty(track.CoverArt) };
     private string Context(IEnumerable<Track> source, string? previous = null)
     {
@@ -140,7 +151,8 @@ internal sealed partial class RemoteControlService : IDisposable
         if (_contexts.Count >= 64) _contexts.Remove(_contexts.Keys.First());
         string key = Guid.NewGuid().ToString("N"); _contexts[key] = tracks; return key;
     }
-    private object State(string token) => new { current = _vm.Current == null ? null : Song(_vm.Current, _vm.Index), playing = _vm.MobileOutput ? _vm.MobilePlaying : !_vm.Player.IsIdle && !_vm.Player.IsPaused, idle = _vm.Current == null || !_vm.MobileOutput && _vm.Player.IsIdle, position = _vm.Position, duration = _vm.Duration, volume = _vm.Volume, mute = _vm.Settings.Mute, mode = (int)_vm.Settings.Mode, modeText = _vm.ModeText, revision = _revision, queueTotal = _vm.Queue.Count, next = _vm.UpcomingIndices().Select(i => Song(_vm.Queue[i], i)).ToArray(), colors = Theme.WebColors(), theme = Theme.Current.Name, dark = Theme.IsDark, seekRevision = _vm.SeekRevision, lyricsRevision = _vm.LyricsRevision, lyricOffset = _vm.LyricOffset, server = _vm.Api.NavidromeConfigured, netease = true, sleep = _vm.SleepStatus, output = _vm.MobileOutput ? "phone" : "computer", phoneOwner = token == _mobileOwner };
+    private static MainWindow? Desktop => Application.Current.Windows.OfType<MainWindow>().FirstOrDefault();
+    private object State(string token) => new { tuningRevision=_vm.TuningRevision, remote=Desktop?.RemoteMode==true, wall=Desktop?.MirroredWall, exclusive=_vm.Settings.Exclusive, catalog=_vm.CatalogSource, current = _vm.Current == null ? null : Song(_vm.Current, _vm.Index), playing = _vm.MobileOutput ? _vm.MobilePlaying : !_vm.Player.IsIdle && !_vm.Player.IsPaused, idle = _vm.Current == null || !_vm.MobileOutput && _vm.Player.IsIdle, position = _vm.Position, duration = _vm.Duration, volume = _vm.Volume, mute = _vm.Settings.Mute, mode = (int)_vm.Settings.Mode, modeText = _vm.ModeText, revision = _revision, queueTotal = _vm.Queue.Count, next = _vm.UpcomingIndices().Select(i => Song(_vm.Queue[i], i)).ToArray(), colors = Theme.WebColors(), theme = Theme.Current.Name, dark = Theme.IsDark, seekRevision = _vm.SeekRevision, lyricsRevision = _vm.LyricsRevision, lyricOffset = _vm.LyricOffset, server = _vm.Api.NavidromeConfigured, netease = true, sleep = _vm.SleepStatus, output = _vm.MobileOutput ? "phone" : "computer", phoneOwner = token == _mobileOwner };
     private static int Offset(Dictionary<string, string> query) => query.TryGetValue("offset", out var value) && int.TryParse(value, out var offset) ? Math.Clamp(offset, 0, 100000) : 0;
     private async Task<object> LibraryAsync(Dictionary<string, string> query, CancellationToken ct)
     {
@@ -199,6 +211,25 @@ internal sealed partial class RemoteControlService : IDisposable
         Track Selected() => _tracks[command.GetProperty("key").GetString() ?? ""];
         switch (action)
         {
+            case "wall-open":
+                ((App)Application.Current).RemotePlayback(true);
+                break;
+            case "wall-pan":
+                if (Desktop==null) throw new ArgumentException();
+                Desktop.MoveAlbumWall(Number(),command.GetProperty("generation").GetInt32()); break;
+            case "wall-pause": Desktop?.PauseAlbumWall(); break;
+            case "wall-play":
+                if (Desktop is not { WallActive:true } wall || command.GetProperty("revision").GetInt32()!=_revision) throw new RemoteConflictException();
+                await wall.PlayWallSongAsync(Selected()); break;
+            case "tune":
+                if (command.GetProperty("revision").GetInt32()!=_vm.TuningRevision) throw new ArgumentException();
+                _vm.Tune(command.GetProperty("operation").GetString() ?? "",
+                    command.TryGetProperty("value",out _) ? Number() : 0,
+                    command.TryGetProperty("name",out var name) ? name.GetString() : null,
+                    command.TryGetProperty("gain",out var gain) ? gain.GetDouble() : 0,
+                    command.TryGetProperty("q",out var q) ? q.GetDouble() : 1,
+                    command.TryGetProperty("index",out var band) ? band.GetInt32() : 0);
+                break;
             case "toggle": await _vm.ToggleAsync(); break;
             case "play": await _vm.ResumePlaybackAsync(); break;
             case "pause": _vm.PausePlayback(); break;

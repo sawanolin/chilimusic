@@ -10,7 +10,6 @@
     </local:GlassSurface>
     <ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter TargetName="Surface" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".84"/></Trigger>
      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".6"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
@@ -23,7 +22,7 @@
     <Border.Background><ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill"/></Border.Background>
     <Border.Effect><BlurEffect x:Name="MistBlur" Radius="32" RenderingBias="Performance"/></Border.Effect>
    </Border>
-   <Border BorderBrush="{DynamicResource DockEdgeBrush}" BorderThickness="1" CornerRadius="18"/>
+   <Border x:Name="FrameEdge" BorderBrush="{DynamicResource DockEdgeBrush}" BorderThickness="1" CornerRadius="18"/>
   </Grid>
   <StackPanel Margin="16,15,16,13">
    <Grid>
@@ -37,11 +36,11 @@
     </Button>
     <StackPanel Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource WhenTrackSelected}">
      <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
-     <TextBlock Text="{Binding Artist}" Foreground="{DynamicResource TextBrush}" Opacity=".84" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
+     <TextBlock x:Name="MiniArtist" MouseLeftButtonUp="ArtistClick" Cursor="Hand" ToolTip="查看歌手" Text="{Binding Artist}" Foreground="{DynamicResource TextBrush}" Opacity=".84" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
     </StackPanel>
     <TextBlock Grid.Column="2" Text="{Binding QualityTag}" Foreground="{DynamicResource TextBrush}" Opacity=".8" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,7,3" ToolTip="{Binding AudioInfo}" Style="{StaticResource WhenTrackSelected}"/>
     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
-     <Button x:Name="Appearance" Style="{StaticResource MiniAction}" Click="AppearanceClick" Content="&#xE790;" ToolTip="透明度与毛玻璃"/>
+     <Button x:Name="Appearance" Style="{StaticResource MiniAction}" Click="AppearanceClick" Content="&#xE790;" ToolTip="透明度与封面柔化"/>
      <Button x:Name="Pin" Style="{StaticResource MiniAction}" Content="&#xE718;" Click="PinClick" ToolTip="固定在最前面"/>
      <Button x:Name="ExpandButton" Style="{StaticResource MiniAction}" ContentTemplate="{x:Null}" Click="Expand" ToolTip="完整播放器">
       <Path Data="M0,5 V0 H5 M0,0 L5,5 M13,8 V13 H8 M13,13 L8,8" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin=".5,.5"><Path.RenderTransform><ScaleTransform ScaleX="-1"/></Path.RenderTransform></Path>
@@ -55,13 +54,14 @@
      <TextBlock Text="透明度" VerticalAlignment="Center"/>
      <Slider x:Name="Transparency" Grid.Column="1" Maximum="70" IsMoveToPointEnabled="True" IsSnapToTickEnabled="True" ToolTip="背景透明度"/>
      <TextBlock Grid.Column="2" Text="{Binding Value,ElementName=Transparency,StringFormat={}{0:0}%}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-     <TextBlock Grid.Row="1" Text="毛玻璃" VerticalAlignment="Center"/>
-     <Slider x:Name="Frost" Grid.Row="1" Grid.Column="1" Maximum="100" IsMoveToPointEnabled="True" IsSnapToTickEnabled="True" ToolTip="拖到最左端关闭毛玻璃"/>
+     <TextBlock Grid.Row="1" Text="封面柔化" VerticalAlignment="Center"/>
+     <Slider x:Name="Frost" Grid.Row="1" Grid.Column="1" Maximum="100" IsMoveToPointEnabled="True" IsSnapToTickEnabled="True" ToolTip="拖到最左端关闭封面柔化"/>
      <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Value,ElementName=Frost,StringFormat={}{0:0}%}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
     </Grid>
    </Border>
    <local:PlayerBar x:Name="MiniTransport" Margin="0,9,0,0" ShowUtilities="False"/>
   <Border Style="{StaticResource WhenTrackSelected}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,9,0,0" Padding="0,7,0,0"><DockPanel><Button Content="{Binding FavoriteGlyph}" Command="{Binding FavoriteCommand}" Style="{StaticResource IconButton}" Width="26" Height="24" FontFamily="Segoe UI Symbol" FontSize="18" ToolTip="收藏"/><Button Content="&#xE8F1;" Click="QueueClick" ToolTip="队列" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14"/><Button Content="&#xE767;" Command="{Binding MuteCommand}" ToolTip="{Binding MuteText}" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14"/><Button Content="&#xE713;" Click="SettingsClick" ToolTip="设置" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14" DockPanel.Dock="Right"/><Button Content="&#xE721;" Click="SearchClick" ToolTip="搜索" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14" DockPanel.Dock="Right"/><Slider Value="{Binding Volume,Mode=TwoWay}" Minimum="0" Maximum="100" Margin="5,0" VerticalAlignment="Center" PreviewMouseWheel="VolumeWheel"/></DockPanel></Border>
-  <TextBlock Text="{Binding LyricText}" FontSize="11" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,7,0,0" ToolTip="{Binding LyricText}"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource WhenTrackSelected}"><Style.Triggers><DataTrigger Binding="{Binding LyricText}" Value="暂无歌词"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger><DataTrigger Binding="{Binding LyricText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock><TextBlock Visibility="{Binding HasStatusError,Converter={StaticResource BoolVisible}}" Text="{Binding Status}" Foreground="{DynamicResource MutedBrush}" FontSize="9" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}"/>
+  <TextBlock x:Name="LyricSlot" Text="{Binding LyricText}" Height="18" FontSize="11" TextAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,7,0,0" ToolTip="{Binding LyricText}" Style="{StaticResource WhenTrackSelected}"/>
+  <TextBlock Visibility="{Binding HasStatusError,Converter={StaticResource BoolVisible}}" Text="{Binding Status}" Foreground="{DynamicResource MutedBrush}" FontSize="9" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}"/>
  </StackPanel></Grid>
 </Window>

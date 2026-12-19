@@ -109,6 +109,13 @@ internal static class BrowsePositionVerification
             await Returned("最近添加", pagedOffset, paged, pagedIds);
             await vm.LoadMoreAsync(); Check(vm.Library.Count == 180 && vm.Library[120].Id == "album-120", "Cancelled paging lost continuation offset");
             passed.Add("Entering a detail during pagination retains loaded pages and resumes the cancelled next page");
+            await vm.BrowseAsync("搜索","歌单 10");
+            vm.SearchCategory = "歌单";
+            await Task.Delay(150);
+            Check(albums.Items.Count > 0 && albums.Items.Cast<LibraryItem>().All(a=>a.Kind=="playlist"),"服务器歌单检索");
+            Check(navigation.Children.OfType<Button>().Where(b=>b.IsVisible).All(b=>b.Content.ToString() is not ("排行榜" or "私人 FM" or "每日推荐" or "音乐云盘")),"Navidrome 导航混入网易云入口");
+            UiVerification.Capture(main, Path.Combine(Store.Root,"navidrome-search.png"));
+            passed.Add("Navidrome 歌单搜索与来源导航");
             Store.Write("browse-verification.json", new { Result = "PASS", Passed = passed });
         }
         finally { vm.Settings.Server = server; vm.Settings.Username = username; vm.Settings.CatalogSource = source; vm.Api.Configure(vm.Settings, vm.Password); }

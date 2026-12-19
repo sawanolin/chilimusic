@@ -21,6 +21,7 @@ internal static class WindowAppearance
             window.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape && System.Windows.Input.Keyboard.FocusedElement is not ComboBox { IsDropDownOpen: true }) { window.Close(); e.Handled = true; } };
         window.UseLayoutRounding = true;
         window.SnapsToDevicePixels = true;
+        window.DpiChanged += (_, _) => window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => Apply(window));
         window.SourceInitialized += (_, _) => Apply(window);
         window.Loaded += (_, _) => { Apply(window); MainWindow.NameAccessibleControls(window); };
         window.SizeChanged += (_, _) => Apply(window);
@@ -56,12 +57,26 @@ internal static class WindowAppearance
         int dark = Theme.IsDark ? 1 : 0;
         DwmSetWindowAttribute(hwnd, 20, ref dark, 4);
     }
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr dest, int x, int y, int width, int height, IntPtr source, int sx, int sy, uint operation);
     public static void Capture(Window window, string path)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (!GetWindowRect(hwnd, out var rect)) return;
         using var image = new System.Drawing.Bitmap(rect.Right - rect.Left, rect.Bottom - rect.Top);
-        using (var graphics = System.Drawing.Graphics.FromImage(image)) graphics.CopyFromScreen(rect.Left, rect.Top, 0, 0, image.Size);
+        using (var graphics = System.Drawing.Graphics.FromImage(image))
+        {
+            var screen = GetDC(IntPtr.Zero);
+            var dest = graphics.GetHdc();
+            try
+            {
+                // SRCCOPY | CAPTUREBLT includes transparent WPF windows.
+                if (!BitBlt(dest, 0, 0, image.Width, image.Height, screen, rect.Left, rect.Top, 0x40CC0020))
+                    throw new InvalidOperationException("无法获取桌面合成图像");
+            }
+            finally { graphics.ReleaseHdc(dest); ReleaseDC(IntPtr.Zero, screen); }
+        }
         image.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
 }

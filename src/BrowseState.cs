@@ -3,7 +3,7 @@ namespace ChiliMusic;
 
 // Session-only navigation state; it is never written to the player profile.
 internal sealed record BrowseViewport(double Songs = 0, double Albums = 0,
-    Track[]? SelectedSongs = null, LibraryItem? SelectedAlbum = null);
+    Track[]? SelectedSongs = null, LibraryItem? SelectedAlbum = null, bool ArtistAlbums = false);
 
 internal sealed record BrowseState(string Section, string Query, LibraryItem? Item,
     string Navigation, string Format, string Artist, string Album, string Category,

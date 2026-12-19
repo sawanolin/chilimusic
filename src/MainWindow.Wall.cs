@@ -13,6 +13,7 @@ public partial class MainWindow
 
     private void AccountWallChanged() => Dispatcher.BeginInvoke(() =>
     {
+        RefreshSidebarPlaylists();
         if (WallScroll.Visibility == Visibility.Visible) LoadWall();
         else RefreshTide();
     });

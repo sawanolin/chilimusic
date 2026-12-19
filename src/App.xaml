@@ -2,7 +2,7 @@
  <Application.Resources>
   <Style TargetType="TabControl"><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/><Setter Property="Padding" Value="6"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabControl"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><TabPanel IsItemsHost="True" Margin="0,0,0,10"/><Border Grid.Row="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0" CornerRadius="17"><ContentPresenter x:Name="PART_SelectedContentHost" TextElement.Foreground="{DynamicResource TextBrush}" ContentSource="SelectedContent" Margin="{TemplateBinding Padding}"/></Border></Grid></ControlTemplate></Setter.Value></Setter></Style>
   <Style TargetType="TabItem"><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="Padding" Value="20,10"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem"><local:GlassSurface x:Name="TabSurface" CornerRadius="16" Background="Transparent" Padding="{TemplateBinding Padding}" Margin="0,0,6,0"><ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/></local:GlassSurface><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource PrismChoice}"/><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
-  <FontFamily x:Key="AppFont">Segoe UI, pack://application:,,,/Resources/Fonts/#MiSans, Microsoft YaHei UI</FontFamily>
+  <FontFamily x:Key="AppFont">pack://application:,,,/Resources/Fonts/#MiSans, Microsoft YaHei UI, Segoe UI</FontFamily>
   <BooleanToVisibilityConverter x:Key="BoolVisible"/><local:CurrentTrackConverter x:Key="CurrentTrack"/><local:RowNumberConverter x:Key="RowNumber"/>
   <SolidColorBrush x:Key="BackgroundBrush" Color="#F4F5F8"/>
   <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF"/><SolidColorBrush x:Key="InputBrush" Color="#FCFDFE"/>
@@ -11,13 +11,19 @@
   <SolidColorBrush x:Key="BorderBrush" Color="#DFE4EA"/>
   <SolidColorBrush x:Key="HoverBrush" Color="#E7ECF3"/>
   <SolidColorBrush x:Key="AccentBrush" Color="#216FDC"/>
-  <Style TargetType="Window"><Setter Property="Background" Value="{DynamicResource BackgroundBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontFamily" Value="{DynamicResource AppFont}"/><Setter Property="FontSize" Value="14"/><Setter Property="UseLayoutRounding" Value="True"/><Setter Property="TextOptions.TextFormattingMode" Value="Display"/></Style>
+  <Style TargetType="Window"><Setter Property="Background" Value="{DynamicResource BackgroundBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontFamily" Value="{DynamicResource AppFont}"/><Setter Property="FontSize" Value="14"/><Setter Property="UseLayoutRounding" Value="True"/><Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/></Style>
+  <Style x:Key="ButtonKeyboardFocus">
+   <Setter Property="Control.Template"><Setter.Value><ControlTemplate>
+    <Border CornerRadius="6" BorderThickness="1.5" BorderBrush="{DynamicResource TextBrush}" Margin="2" IsHitTestVisible="False"/>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="Button">
+   <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonKeyboardFocus}"/>
    <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="Medium"/><Setter Property="Padding" Value="14,8"/><Setter Property="Margin" Value="3"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><local:GlassSurface x:Name="Bd" CornerRadius="15" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></local:GlassSurface><ControlTemplate.Triggers>
     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource PrismPane}"/></Trigger>
     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource SelectedBrush}"/><Setter TargetName="Bd" Property="Opacity" Value="0.8"/></Trigger>
-    
+
     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
    </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
   </Style>

@@ -39,7 +39,7 @@ public sealed class MusicApiClient : NavidromeApiClient
     internal override Task<HttpResponseMessage> OpenPhoneStreamAsync(Track track, bool mp3, string? range, CancellationToken ct) => track.IsNetease ? Netease.OpenAudioAsync(track, settings.NeteaseQuality, mp3, range, ct) : base.OpenPhoneStreamAsync(track, mp3, range, ct);
     public override Task DownloadAsync(string id, string destination, long maxBytes, IProgress<(long Bytes, long? Total)>? progress, CancellationToken ct)
     {
-        if (id.StartsWith("ncm:", StringComparison.Ordinal)) throw new ApiException("网易云歌曲请使用官方客户端下载；可保存到本地歌单。");
+        if (id.StartsWith("ncm:", StringComparison.Ordinal)) return Netease.DownloadAsync(id, settings.DownloadQuality, destination, maxBytes, progress, ct);
         return base.DownloadAsync(id, destination, maxBytes, progress, ct);
     }
     public override void Dispose() { Netease.Dispose(); base.Dispose(); }

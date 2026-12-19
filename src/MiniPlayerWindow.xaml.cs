@@ -6,10 +6,16 @@ using System.Windows.Automation;
 namespace ChiliMusic;
 public partial class MiniPlayerWindow : Window
 {
+    private void ArtistClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (_vm.Current is not Track song) return;
+        e.Handled = true;
+        Host.ShowMain();
+        Application.Current.Windows.OfType<MainWindow>().First().FollowSong(song,true);
+    }
     private void ImmersiveClick(object sender, System.Windows.Input.MouseButtonEventArgs e) { e.Handled = true; if (Host.Vm.Current == null) ChooseMusicClick(this, new()); else Host.ShowImmersive(); }
     private App Host => (App)Application.Current;
     private readonly PlayerViewModel _vm;
-    internal bool NativeFrostActive { get; private set; }
     public MiniPlayerWindow(PlayerViewModel vm)
     {
         _vm = vm; InitializeComponent(); WindowAppearance.Attach(this); DataContext = vm; MiniTransport.ControlRow.Style = (Style)FindResource("WhenTrackSelected"); AllowDrop = true; DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) ? System.Windows.DragDropEffects.Copy : System.Windows.DragDropEffects.None; e.Handled = true; }; Drop += (_, e) => { if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)) { var files = (string[])e.Data.GetData(System.Windows.DataFormats.FileDrop); vm.Run(() => vm.OpenLocalFilesAsync(files)); e.Handled = true; } };
@@ -18,11 +24,13 @@ public partial class MiniPlayerWindow : Window
         Transparency.ValueChanged += GlassChanged;
         Frost.ValueChanged += GlassChanged;
         ApplyPin();
-        DpiChanged += (_, _) => Dispatcher.BeginInvoke(ApplyGlass);
+        Frame.SizeChanged += (_, e) =>
+        {
+            double radius = FrameEdge.CornerRadius.TopLeft;
+            Frame.Clip = new RectangleGeometry(new Rect(e.NewSize), radius, radius);
+        };
         SizeChanged += (_, e) =>
         {
-            Frame.Clip = new RectangleGeometry(new Rect(e.NewSize), 18, 18);
-            ApplyGlass();
             if (IsVisible && e.PreviousSize.Height > 0 && !double.IsNaN(Top))
             {
                 var screen = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle);
@@ -65,15 +73,14 @@ public partial class MiniPlayerWindow : Window
         _vm.Settings.MiniTransparency = (int)Transparency.Value;
         _vm.Settings.MiniFrost = (int)Frost.Value;
         if (sender == Frost) ApplyGlass();
-        else Glass.Opacity = 1 - Transparency.Value / 100;
+        else Glass.Opacity = SystemParameters.HighContrast ? 1 : 1 - Transparency.Value / 100;
         _vm.SaveSettingsSoon();
     }
     private void ApplyGlass()
     {
-        Glass.Opacity = 1 - Transparency.Value / 100;
-        Mist.Opacity = Frost.Value * (Theme.IsDark ? .005 : .0028);
+        Glass.Opacity = SystemParameters.HighContrast ? 1 : 1 - Transparency.Value / 100;
+        Mist.Opacity = SystemParameters.HighContrast ? 0 : Frost.Value * (Theme.IsDark ? .005 : .0028);
         MistBlur.Radius = 12 + Frost.Value * .5;
-        NativeFrostActive = FloatingWindow.Frost(this, (int)Frost.Value) && Frost.Value > 0;
     }
     private void ApplyPin()
     {
@@ -95,7 +102,7 @@ public partial class MiniPlayerWindow : Window
         AppearancePanel.Visibility = AppearancePanel.IsVisible ? Visibility.Collapsed : Visibility.Visible;
     private void DragSurface(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton == MouseButtonState.Pressed && !Artwork.IsMouseOver && !AppearancePanel.IsMouseOver && !MiniTransport.IsMouseOver)
+        if (e.LeftButton == MouseButtonState.Pressed && !MiniArtist.IsMouseOver && !Artwork.IsMouseOver && !AppearancePanel.IsMouseOver && !MiniTransport.IsMouseOver)
             DragMove();
     }
     private void Expand(object sender, RoutedEventArgs e) { Hide(); Host.ShowMain(); }

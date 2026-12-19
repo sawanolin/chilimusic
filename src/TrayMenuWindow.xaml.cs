@@ -45,6 +45,10 @@ public partial class TrayMenuWindow : Window
         Add(Tools, "\uE8EA", "手机遥控", app.ShowRemote);
         Add(SystemActions, "\uE713", "设置", app.ShowSettings);
         Add(SystemActions, "\uE7E8", "退出", app.Exit);
+        var taskbar = new CheckBox { Content = "任务栏播放器", Margin = new Thickness(17, 7, 0, 7), FontSize = 12 };
+        taskbar.Click += (_, _) => { Hide(); app.ToggleTaskbar(); };
+        ((StackPanel)SystemActions.Parent).Children.Insert(((StackPanel)SystemActions.Parent).Children.IndexOf(SystemActions), taskbar);
+        IsVisibleChanged += (_, _) => { if (IsVisible) taskbar.IsChecked = _vm.Settings.TaskbarEnabled; };
         Deactivated += (_, _) => Hide();
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { Hide(); e.Handled = true; } };
         IsVisibleChanged += (_, _) =>

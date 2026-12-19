@@ -15,7 +15,6 @@
      </local:GlassSurface>
      <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hit" Property="Background" Value="#26FFFFFF"/></Trigger>
-      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hit" Property="Background" Value="#36FFFFFF"/></Trigger>
       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hit" Property="Background" Value="#50FFFFFF"/></Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate>

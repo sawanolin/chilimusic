@@ -89,6 +89,7 @@ public sealed partial class PlayerViewModel
         void Apply()
         {
             if (_disposed) return;
+            Offline.AccountChanged();
             foreach (var track in Queue.Concat(Results).Where(t => t.IsNetease).Distinct()) { track.Starred = Api.Netease.IsLiked(track.Id) == true ? "liked" : null; track.NotifyMetadata(); }
             RefreshTrack();
             if (Current is { } current && LyricLines.Count == 0 && Api.Netease.LoggedIn) Run(() => LoadLyricsAsync(current, _generation, _playCts.Token));
@@ -134,6 +135,7 @@ public sealed partial class PlayerViewModel
         {
             double savedPosition = Position; bool paused = Player.IsPaused;
             if (Settings.DeviceDisconnectPause) { PausePlayback(); SetPlaybackFailure("输出设备已断开，重新连接设备后点击重试。"); return; }
+            if (Settings.Exclusive) Volume = Math.Min(Volume,10);
             Settings.AudioDevice = "auto"; Player.Set("audio-device", "auto"); SaveSettings();
             _restorePosition = savedPosition; if (Index >= 0) { await PlayAsync(Index, true); if (paused) PausePlayback(); } Status = "输出设备已断开，已从原进度切到系统默认设备"; return;
         }

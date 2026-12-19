@@ -34,11 +34,17 @@ internal static class UiFactory
     }
     public static Grid ListWithEmptyState(ListBox list, string title, string description, Binding? headingBinding = null)
     {
-        var grid = new Grid(); grid.Children.Add(list);
+        var grid = new Grid();
+        list.Background = Brushes.Transparent;
+        list.BorderThickness = new Thickness(0);
+        var panel = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(5), Child = list };
+        panel.SetResourceReference(Border.BackgroundProperty,"PrismPane");
+        grid.Children.Add(panel);
         var empty = new StackPanel { Tag = "EmptyState", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12), IsHitTestVisible = false };
-        var icon = Text("\uE8B7", 24); icon.FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"); icon.HorizontalAlignment = HorizontalAlignment.Center; icon.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); empty.Children.Add(icon);
-        var heading = Text(title, 12); if (headingBinding != null) heading.SetBinding(TextBlock.TextProperty, headingBinding); heading.Tag = "EmptyHeading"; heading.TextAlignment = TextAlignment.Center; heading.FontWeight = FontWeights.Medium; empty.Children.Add(heading);
-        var hint = Text(description, 10); hint.TextAlignment = TextAlignment.Center; hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); empty.Children.Add(hint);
+        var icon = Text(title.Contains("下载") || title.Contains("离线") ? "\uE896" :
+            title.Contains("歌曲") ? "\uE8D6" : title.Contains("歌单") ? "\uE8F1" : "\uE8B7", 28); icon.FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"); icon.HorizontalAlignment = HorizontalAlignment.Center; icon.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); empty.Children.Add(icon);
+        var heading = Text(title, 14); if (headingBinding != null) heading.SetBinding(TextBlock.TextProperty, headingBinding); heading.Tag = "EmptyHeading"; heading.TextAlignment = TextAlignment.Center; heading.FontWeight = FontWeights.Medium; empty.Children.Add(heading);
+        var hint = Text(description, 12); hint.TextAlignment = TextAlignment.Center; hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); empty.Children.Add(hint);
         grid.SizeChanged += (_, _) => { icon.Visibility = grid.ActualHeight >= 140 ? Visibility.Visible : Visibility.Collapsed; hint.Visibility = grid.ActualHeight >= 100 ? Visibility.Visible : Visibility.Collapsed; empty.Margin = new Thickness(grid.ActualHeight < 140 ? 6 : 12); };
         var style = new Style(typeof(StackPanel)); style.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed));
         var trigger = new DataTrigger { Binding = new Binding("Items.Count") { Source = list }, Value = 0 }; trigger.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible)); style.Triggers.Add(trigger); empty.Style = style; grid.Children.Add(empty); return grid;
@@ -65,7 +71,7 @@ internal class DialogShell : Window
         SetResourceReference(ForegroundProperty, "TextBrush"); SetResourceReference(FontFamilyProperty, "AppFont"); FontSize = 12;
         WindowChrome.SetWindowChrome(this, new() { CaptionHeight = 44, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
         var root = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1) }; root.SetResourceReference(Border.BackgroundProperty, "BackgroundBrush"); root.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
-        var grid = new Grid(); grid.RowDefinitions.Add(new() { Height = new GridLength(44) }); grid.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        var grid = new Grid(); var background = new CoverAtmosphere { FullWindow = true }; Grid.SetRowSpan(background, 2); grid.Children.Add(background); grid.RowDefinitions.Add(new() { Height = new GridLength(44) }); grid.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         var header = new DockPanel { Margin = new Thickness(20, 0, 12, 0) }; var close = UiFactory.Button("\uE8BB", Close); close.SetResourceReference(FrameworkElement.StyleProperty, "IconButton"); close.Width = 30; close.Height = 30; close.Padding = new Thickness(0); close.Margin = new Thickness(0); close.FontSize = 14; close.ToolTip = "关闭"; WindowChrome.SetIsHitTestVisibleInChrome(close, true); DockPanel.SetDock(close, Dock.Right); header.Children.Add(close); HeaderTitle = new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center }; header.Children.Add(HeaderTitle);
         grid.Children.Add(header); Grid.SetRow(Body, 1); grid.Children.Add(Body); root.Child = grid; Content = root; WindowAppearance.Attach(this);
     }

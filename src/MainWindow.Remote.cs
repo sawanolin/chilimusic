@@ -1,0 +1,125 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+
+namespace ChiliMusic;
+
+public partial class MainWindow
+{
+    private static readonly (int X,int Y,int Side)[] Triptych=[(0,0,2),(0,2,1),(1,2,1)];
+    private Canvas ActiveCanvas => RemoteMode ? StageWall : Sea;
+    private Canvas ActiveMist => RemoteMode ? StageMist : SeaMist;
+    internal bool RemoteMode => Stage?.Visibility==Visibility.Visible;
+    internal bool WallActive => RemoteMode && StageWall.IsVisible && _rendering && Vm.Queue.Count>0;
+    private double _savedOffset;
+    private bool _savedPaused;
+    private int _lastQueueIndex=-1;
+    private readonly DispatcherTimer _stageClock=new(){ Interval=TimeSpan.FromMilliseconds(200) };
+    private readonly DoubleAnimation _spin=new(0,360,TimeSpan.FromSeconds(68)){RepeatBehavior=RepeatBehavior.Forever};
+    private AnimationClock? _recordClock;
+    private string? _lastLines;
+    private void LeaveStage(object sender,RoutedEventArgs e)=>SetRemoteMode(false);
+    private void StageSize(object sender, SizeChangedEventArgs e)
+    {
+        if (RemoteMode) ScheduleWall();
+    }
+    private void ScheduleWall()
+    {
+        _layoutDelay.Stop(); _layoutDelay.Tick-=BuildTide; _layoutDelay.Tick+=BuildTide;
+        _layoutDelay.Start();
+    }
+    private void StageQueueChanged(object? sender,System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        _wallGeneration++; StageEmpty.Visibility=Vm.Queue.Count>0 ? Visibility.Collapsed : Visibility.Visible;
+        _lastQueueIndex=-1;
+        ClearSea(); ScheduleWall();
+    }
+    internal void SetRemoteMode(bool enabled)
+    {
+        if (enabled==RemoteMode) return;
+        _layoutDelay.Stop(); ClearSea();
+        if (enabled)
+        {
+            _savedOffset=_offset; _savedPaused=_paused; _paused=!SystemParameters.ClientAreaAnimation;
+            _lastQueueIndex=Vm.Index; _offset=Math.Max(0,Vm.Index/3*3);
+            LibraryShell.Visibility=Visibility.Collapsed; Stage.Visibility=Visibility.Visible;
+            StageEmpty.Visibility=Vm.Queue.Count>0 ? Visibility.Collapsed : Visibility.Visible;
+            Vm.Queue.CollectionChanged+=StageQueueChanged;
+            _recordClock=_spin.CreateClock(); RecordSpin.ApplyAnimationClock(RotateTransform.AngleProperty,_recordClock);
+            _stageClock.Tick+=StagePlayback; _stageClock.Start(); StagePlayback(null,EventArgs.Empty);
+            UpdateLayout(); BuildTide(null,EventArgs.Empty);
+        }
+        else
+        {
+            Vm.Queue.CollectionChanged-=StageQueueChanged;
+            _stageClock.Stop(); _stageClock.Tick-=StagePlayback;
+            _recordClock?.Controller?.Stop(); _recordClock=null;
+            RecordSpin.ApplyAnimationClock(RotateTransform.AngleProperty,null);
+            StageLyrics.Children.Clear(); _lastLines=null;
+            Stage.Visibility=Visibility.Collapsed; LibraryShell.Visibility=Visibility.Visible;
+            _offset=_savedOffset; _paused=_savedPaused; RefreshTide();
+        }
+    }
+    private void StagePlayback(object? sender,EventArgs e)
+    {
+        if (!RemoteMode) return;
+        if (_lastQueueIndex!=Vm.Index)
+        {
+            _lastQueueIndex=Vm.Index;
+            if (!_rendering) _offset=Math.Max(0,Vm.Index/3*3);
+        }
+        bool playing=Vm.MobileOutput ? Vm.MobilePlaying : !Vm.Player.IsIdle && !Vm.Player.IsPaused;
+        var controller=_recordClock?.Controller;
+        if (playing && IsVisible && WindowState!=WindowState.Minimized && SystemParameters.ClientAreaAnimation)
+            controller?.Resume();
+        else controller?.Pause();
+        string line=Vm.LyricText,next=Vm.NextLyricText;
+        if (Vm.Current==null) { line="从手机曲库选择歌曲"; next=""; }
+        if (_lastLines==line+"\n"+next) return;
+        _lastLines=line+"\n"+next;
+        var length=TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 460 : 1);
+        foreach (StackPanel old in StageLyrics.Children.OfType<StackPanel>().ToArray())
+        {
+            var fade=new DoubleAnimation(0,length);
+            fade.Completed+=(_,_)=>StageLyrics.Children.Remove(old);
+            old.BeginAnimation(OpacityProperty,fade);
+            old.RenderTransform.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(-23,length));
+        }
+        TextBlock Lyric(string text,double size,double opacity)=>new()
+        {
+            Text=text,FontSize=size,FontWeight=FontWeights.Medium,Opacity=opacity,
+            Margin=new Thickness(0,4,0,4),TextTrimming=TextTrimming.CharacterEllipsis,
+            TextAlignment=TextAlignment.Center,ToolTip=text
+        };
+        var pair=new StackPanel { VerticalAlignment=VerticalAlignment.Center,RenderTransform=new TranslateTransform(),
+            Children={Lyric(line,21,1),Lyric(next,17,.56)} };
+        StageLyrics.Children.Add(pair);
+        pair.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,length));
+        pair.RenderTransform.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(20,0,length)
+            { EasingFunction=new CubicEase { EasingMode=EasingMode.EaseOut } });
+    }
+
+    internal object MirroredWall=>new { active=WallActive, generation=_wallGeneration, offset=_offset, paused=_paused, count=Vm.Queue.Count,cells=3 };
+    internal object WallSlice(int panel,Func<Track,object> song)
+    {
+        if (!WallActive || Math.Abs((double)panel)>1000000) throw new ArgumentException();
+        int n=Vm.Queue.Count;
+        return new { position=MirroredWall, units=3, cells=Triptych.Select(c=>new[]{c.X,c.Y,c.Side}).ToArray(), first=panel-2,
+            tracks=Enumerable.Range((panel-2)*3,18).Select(i=>song(Vm.Queue[(i%n+n)%n])).ToArray() };
+    }
+    internal void MoveAlbumWall(double position,int generation)
+    {
+        if (generation!=_wallGeneration || !WallActive || !double.IsFinite(position) || Math.Abs(position)>1000000) throw new ArgumentException();
+        _velocity=_remaining=0; _resume=Environment.TickCount64+3000;
+        _pan=position*_stride; PlacePanels();
+    }
+    internal void PauseAlbumWall() { if(RemoteMode) ToggleTide(this,new RoutedEventArgs()); }
+    internal Task PlayWallSongAsync(Track song)
+    {
+        int index=Vm.Queue.IndexOf(song);
+        if (!WallActive || index<0) throw new ArgumentException();
+        return Vm.PlayAsync(index);
+    }
+}

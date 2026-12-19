@@ -16,7 +16,7 @@ public partial class MainWindow
     internal static void RegisterSlot(IntPtr handle, PlayerViewModel vm)
     {
         if (handle == IntPtr.Zero) return;
-        if (vm.Settings.TaskbarEnabled) SetProp(handle, "ChiliMusic.Bloom.Width", Math.Clamp(vm.Settings.TaskbarWidth, 240, 480));
+        if (vm.Settings.TaskbarEnabled && vm.Settings.TaskbarBloom) SetProp(handle, "ChiliMusic.Bloom.Width", Math.Clamp(vm.Settings.TaskbarWidth, 240, 480));
         else RemoveProp(handle, "ChiliMusic.Bloom.Width");
     }
     private IntPtr _previewHandle;

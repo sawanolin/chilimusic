@@ -25,25 +25,28 @@ internal sealed class NeteaseAccountWindow : DialogShell
         _account.FontWeight = FontWeights.SemiBold;
         _login = UiFactory.Button("扫码登录", () => _ = GenerateAsync(), true); _remove = UiFactory.Button("移除本机账号", Remove);
         panel.Children.Add(UiFactory.Card("账号", _account, UiFactory.Buttons(_login, _remove)));
-        var qrBox = new Border { Padding = new Thickness(10), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 8), Child = _qr };
+        var qrBox = new Border { Padding = new Thickness(10), Background = Brushes.White, CornerRadius = new CornerRadius(14), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 8), Child = _qr };
         _status.TextAlignment = TextAlignment.Center;
         _qrCard = UiFactory.Card("用网易云音乐 App 扫码", qrBox, _status); panel.Children.Add(_qrCard);
         var levels = new[] { "auto", "standard", "higher", "exhigh", "lossless", "hires" };
         var quality = UiFactory.Combo(["最高可用", "标准", "较高", "极高", "无损", "Hi-Res"], Array.IndexOf(levels, vm.Settings.NeteaseQuality));
         if (quality.SelectedIndex < 0) quality.SelectedIndex = 0;
         quality.SelectionChanged += (_, _) => { if (quality.SelectedIndex >= 0) { vm.Settings.NeteaseQuality = levels[quality.SelectedIndex]; vm.SaveSettings(); } };
-        panel.Children.Add(UiFactory.Card("播放音质", quality, UiFactory.Text("按账号权益获取音质，更改后下次播放生效。", 11)));
+        var download = UiFactory.Combo(["标准", "较高", "极高", "无损", "Hi-Res"], Math.Max(0, Array.IndexOf(levels, vm.Settings.DownloadQuality) - 1));
+        download.SelectionChanged += (_, _) => { if (download.SelectedIndex >= 0) { vm.Settings.DownloadQuality = levels[download.SelectedIndex + 1]; vm.SaveSettings(); } };
+        panel.Children.Add(UiFactory.Card("音质", UiFactory.Row("在线播放", quality), UiFactory.Row("离线下载", download),
+            UiFactory.Text("播放和下载权限由网易云分别判定。更改音质后，下次播放或下载时生效。", 12)));
         var lyrics = UiFactory.Check("自动搜索并补全缺失的歌词", vm.Settings.NeteaseLyrics);
         lyrics.Checked += (_, _) => { vm.Settings.NeteaseLyrics = true; vm.SaveSettings(); vm.RetryMissingLyrics(); }; lyrics.Unchecked += (_, _) => { vm.Settings.NeteaseLyrics = false; vm.SaveSettings(); };
         panel.Children.Add(UiFactory.Card("歌词", lyrics, UiFactory.Text("已有歌词优先使用；缺少歌词时按歌名、歌手和时长匹配网易云。", 11)));
         _poll.Tick += async (_, _) => await PollAsync(); _client.AccountChanged += Refresh;
-        Loaded += async (_, _) => { Refresh(); if (!_client.LoggedIn && generateLogin) await GenerateAsync(); else _status.Text = _client.LoggedIn ? "已登录，可关闭窗口开始听歌" : "点击扫码登录"; };
+        Loaded += async (_, _) => { Refresh(); if (!_client.LoggedIn && generateLogin) await GenerateAsync(); else _qrCard.Visibility = Visibility.Collapsed; };
         Closed += (_, _) => { _poll.Stop(); _life.Cancel(); _client.AccountChanged -= Refresh; };
     }
     private void Refresh()
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(Refresh); return; }
-        _account.Text = _client.LoggedIn ? (_client.Nickname.Length > 0 ? _client.Nickname : "已登录") : "未登录"; _remove.IsEnabled = _client.LoggedIn; _login.Content = _client.LoggedIn ? "重新扫码" : "扫码登录";
+        _account.Text = _client.LoggedIn ? (_client.Nickname.Length > 0 ? _client.Nickname : "已登录") : "未登录"; _remove.Visibility = _client.LoggedIn ? Visibility.Visible : Visibility.Collapsed; _login.Content = _client.LoggedIn ? "重新扫码" : "扫码登录";
         _qrCard.Visibility = _client.LoggedIn && _key.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
     private async Task GenerateAsync()

@@ -50,8 +50,14 @@ public partial class MainWindow
         songs.Opened += (_, _) =>
         {
             var selected = SelectedTracks();
-            foreach (var item in songs.Items.OfType<MenuItem>()) item.IsEnabled = item.Header.ToString() == "添加音乐文件夹…" || selected.Length > 0;
-            ((MenuItem)songs.Items[4]).Visibility = Shown(selected.Any(t => !t.IsLocal && !t.IsNetease));
+            foreach (var item in songs.Items.OfType<MenuItem>()) item.IsEnabled = item.Header?.ToString() == "添加音乐文件夹…" || selected.Length > 0;
+            foreach (var action in songs.Items.OfType<MenuItem>())
+            {
+                if (action.Header as string == "添加音乐文件夹…") action.Visibility = Shown(Vm.IsLocalCatalog);
+                if (action.Header as string is "编辑本地标签…" or "在文件夹中显示" or "重新定位文件…")
+                    action.Visibility = Shown(selected.Length > 0 && selected.All(t => t.IsLocal));
+            }
+            ((MenuItem)songs.Items[4]).Visibility = Shown(selected.Any(t => !t.IsLocal));
         };
         queue.Opened += (_, _) =>
         {
@@ -65,8 +71,9 @@ public partial class MainWindow
         {
             var selected = LibraryList.SelectedItem as LibraryItem;
             foreach (var item in albums.Items.OfType<MenuItem>()) item.IsEnabled = selected != null;
-            ((MenuItem)albums.Items[1]).Visibility = Shown( selected?.Kind == "album" && !selected.Id.StartsWith("ncm:", StringComparison.Ordinal));
-            foreach (var item in albums.Items.OfType<MenuItem>().Skip(2)) item.IsEnabled = selected?.Kind is "album" or "playlist" or "local-album" or "local-artist" or "local-playlist";
+            ((MenuItem)albums.Items[1]).Visibility = Shown(selected?.Kind is "album" or "playlist");
+            ((MenuItem)albums.Items[1]).Header = selected?.Kind == "playlist" ? "下载歌单" : "下载专辑";
+            foreach (var item in albums.Items.OfType<MenuItem>().Skip(2)) item.IsEnabled = selected?.Kind == "artist" && selected.Id.StartsWith("ncm:") || selected?.Kind is "album" or "playlist" or "local-album" or "local-artist" or "local-playlist";
         };
         Vm.PropertyChanged += (_, e) =>
         {

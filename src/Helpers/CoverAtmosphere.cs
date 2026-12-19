@@ -17,6 +17,17 @@ public sealed class CoverAtmosphere : FrameworkElement
     public bool HasColor => (bool)GetValue(HasColorProperty);
     private ArtworkPalette _palette;
     private BitmapSource? _image;
+    private int _transparency;
+    internal int Transparency
+    {
+        get => _transparency;
+        set { if (_transparency != value) { _transparency = value; Refresh(); } }
+    }
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        Refresh();
+    }
     public CoverAtmosphere()
     {
         IsHitTestVisible = false;
@@ -38,11 +49,9 @@ public sealed class CoverAtmosphere : FrameworkElement
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
         var bounds = new Rect(RenderSize);
         var backgroundBrush = TryFindResource("BackgroundBrush") as SolidColorBrush ?? Brushes.White;
-        if (_palette.Primary is not Color first)
-        {
-            if (FullWindow) drawing.DrawRectangle(backgroundBrush, null, bounds);
-            return;
-        }
+        if (SystemParameters.HighContrast) { drawing.DrawRectangle(backgroundBrush, null, bounds); return; }
+        if (!_palette.Primary.HasValue && !FullWindow) return;
+        Color first = _palette.Primary ?? Color.FromRgb(86, 198, 187);
         var dpi = VisualTreeHelper.GetDpi(this);
         int width = Math.Max(1, (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX));
         int height = Math.Max(1, (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY));
@@ -51,10 +60,14 @@ public sealed class CoverAtmosphere : FrameworkElement
             var background = backgroundBrush.Color;
             CoverPalette.ToHsl(first, out double hue, out double saturation, out _);
             first = CoverPalette.FromHsl(hue, Math.Clamp(saturation, .36, .79), Theme.IsDark ? .45 : .57);
-            var second = _palette.Secondary ?? CoverPalette.FromHsl((hue + .14) % 1, .53, .52);
+            var second = _palette.Secondary ?? (_palette.Primary.HasValue ? CoverPalette.FromHsl((hue + .14) % 1, .53, .52) : Color.FromRgb(144, 144, 242));
+            // Quantize once in premultiplied space. A translucent gradient applied after
+            // quantization can turn a smooth ramp into a few broad, visible bands.
+            byte alpha = (byte)Math.Round(255 * (1 - Transparency * .01));
+            double coverage = alpha / 255d;
             var pixels = new byte[width * height * 4];
             bool fullWindow = FullWindow;
-            double opacity = Theme.IsDark ? (fullWindow ? .28 : .38) : (fullWindow ? .17 : .22);
+            double opacity = Theme.IsDark ? (fullWindow ? .22 : .38) : (fullWindow ? .20 : .22);
             double primaryRadius = fullWindow ? 1.05 : .9;
             double secondaryRadius = fullWindow ? .87 : .7;
             double verticalRadius = fullWindow ? 1.4 : .95;
@@ -84,14 +97,17 @@ public sealed class CoverAtmosphere : FrameworkElement
                     a = Glow(column.Secondary + secondaryY) * strength * .68;
                     r += (second.R - r) * a; g += (second.G - g) * a; b += (second.B - b) * a;
                     // Stable sub-level noise avoids both bands and animated shimmer.
-                    uint hash = unchecked((uint)(x + y * width) * 747796405u + 2891336453u);
+                    uint hash = unchecked((uint)x * 747796405u + (uint)y * 2891336453u);
                     hash = unchecked(((hash >> (int)((hash >> 28) + 4)) ^ hash) * 277803737u);
                     double noise = ((hash >> 22) & 1023) / 1024d - .5;
                     int index = (y * width + x) * 4;
-                    pixels[index] = Quantize(b, noise); pixels[index + 1] = Quantize(g, noise); pixels[index + 2] = Quantize(r, noise); pixels[index + 3] = 255;
+                    pixels[index] = Quantize(b * coverage, noise);
+                    pixels[index + 1] = Quantize(g * coverage, noise);
+                    pixels[index + 2] = Quantize(r * coverage, noise);
+                    pixels[index + 3] = alpha;
                 }
             }
-            _image = BitmapSource.Create(width, height, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Bgra32, null, pixels, width * 4);
+            _image = BitmapSource.Create(width, height, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32, null, pixels, width * 4);
             _image.Freeze();
         }
         drawing.DrawImage(_image, bounds);
@@ -101,6 +117,10 @@ public sealed class CoverAtmosphere : FrameworkElement
         double distance = (point - center) / radius;
         return distance * distance;
     }
-    private static double Glow(double squaredDistance) => Math.Max(0, 1 - Math.Sqrt(squaredDistance));
+    private static double Glow(double squaredDistance)
+    {
+        double t = Math.Max(0, 1 - squaredDistance);
+        return t * t * t;
+    }
     private static byte Quantize(double value, double noise) => (byte)Math.Clamp(Math.Floor(value + noise + .5), 0, 255);
 }

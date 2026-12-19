@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -50,6 +52,15 @@ internal static class AppearanceVerification
             }
             await vm.LocalLibrary.InitializeAsync(); await vm.LocalLibrary.ImportAsync(files); await vm.BrowseAsync("本地音乐");
             app.ShowMain(); var main = Application.Current.Windows.OfType<MainWindow>().First(); await Task.Delay(250);
+            Check(main.FontFamily.Source.Contains("MiSans") && !main.FontFamily.Source.StartsWith("Segoe UI"),"主窗口优先使用 MiSans");
+            Check(main.NavigationStack.Children.OfType<Button>().Where(b=>b.IsVisible).All(b=>b.Content.ToString() is not ("下载管理" or "离线音乐" or "私人 FM" or "每日推荐" or "推荐歌单")), "本地音乐隐藏在线专属入口");
+            await vm.BrowseAsync("搜索","林间");
+            vm.SearchCategory = "歌手";
+            Check(main.LibraryList.Items.Cast<LibraryItem>().Any(i => i.Title == "林间"), "本地搜索可定位合作歌手");
+            await vm.BrowseAsync("搜索","夜航");
+            vm.SearchCategory = "专辑";
+            Check(main.LibraryList.Items.Cast<LibraryItem>().Any(i => i.Title.Contains("NIGHT FLIGHT")), "本地搜索可定位专辑");
+            await vm.ClearSearchAsync();
             var tracks = vm.LocalLibrary.Snapshot.Where(t => t.Album == albums[0]).OrderBy(t => t.TrackNumber).ToArray();
             var original = Enumerable.Range(0, 12).Select(i => new LyricLine(i * 6, new[] { "让风带走今天的疲惫", "穿过城市闪烁的灯火", "我们在夜色里缓缓前行", "在每一段旋律中找到自己", "还有远方的光，和未完的故事", "晚安，明天见" }[i % 6])).ToList();
             var translated = Enumerable.Range(0, 12).Select(i => new LyricLine(i * 6, new[] { "Let the wind carry the day away", "Through the lights of the city", "We wander slowly through the night", "Find ourselves in every melody", "A distant light, a story still unfolding", "Good night, see you tomorrow" }[i % 6])).ToList();
@@ -91,7 +102,11 @@ internal static class AppearanceVerification
                 var details = (ListView)typeof(MainWindow).GetField("_details", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(main)!; if (details.IsVisible) details.SelectedIndex = 0; else main.TracksList.SelectedIndex = 0;
                 var songs = (ListBox)main.FindName("TracksList"); var menu = songs.ContextMenu!; menu.PlacementTarget = songs; menu.IsOpen = true;
                 await Capture(menu, "menu-" + theme); menu.IsOpen = false;
-                ((Button)main.FindName("PlayListButton")).Focus(); await Capture(main, "focus-" + theme);
+                var playButton = (Button)main.FindName("PlayListButton");
+                playButton.Focus(); await Capture(main, "focus-" + theme);
+                Check(playButton.FocusVisualStyle != null
+                    && playButton.Template.FindName("AccentSurface", playButton) is Border { BorderThickness.Left: 0 },
+                    theme + " 播放按钮获得焦点时不显示常驻边框");
                 ((Button)main.FindName("FilterButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var filter = (System.Windows.Controls.Primitives.Popup)main.FindName("FilterPopup"); await Capture((FrameworkElement)filter.Child, "filters-" + theme); filter.IsOpen = false;
                 main.Width = 900; main.Height = 610; await Capture(main, "small-" + theme);
@@ -110,19 +125,31 @@ internal static class AppearanceVerification
                 var settings = new SettingsWindow(vm) { Owner = main }; settings.Show();
                 var themes = (ComboBox)settings.FindName("ThemeBox"); themes.IsDropDownOpen = true; await Task.Delay(80);
                 if (themes.Template.FindName("PART_Popup", themes) is System.Windows.Controls.Primitives.Popup dropdown) await Capture((FrameworkElement)dropdown.Child, "themes-" + theme); themes.IsDropDownOpen = false;
-                for (int page = 0; page < 7; page++) { settings.SelectPage(page); await Capture(settings, $"settings-{page}-{theme}"); } settings.Close();
+                for (int page = 0; page < settings.SettingsTabs.Items.Count; page++) { settings.SelectPage(page); await Capture(settings, $"settings-{page}-{theme}"); } settings.Close();
                 foreach (string tab in new[] { "歌单", "离线", "定时", "歌词" }) { var tools = new MusicToolsWindow(vm, tab) { Owner = main }; tools.Show(); await Capture(tools, $"tools-{tab}-{theme}"); tools.Close(); }
                 var account = new NeteaseAccountWindow(vm, false) { Owner = main }; account.Show(); await Capture(account, "account-" + theme); account.Close();
+                if (Environment.GetCommandLineArgs().Contains("--qa-mini-corners"))
+                    await VerifyDesktopAsync(main,"main-"+theme,Check);
                 app.ShowMini(); var mini = Application.Current.Windows.OfType<MiniPlayerWindow>().First(); await Capture(mini, "mini-" + theme);
+                double height=mini.ActualHeight;
+                foreach(string text in new[]{"有歌词时的第一句","","暂无歌词"})
+                {
+                    mini.LyricSlot.SetCurrentValue(TextBlock.TextProperty,text); mini.UpdateLayout();
+                    Check(mini.LyricSlot.IsVisible && Math.Abs(mini.ActualHeight-height)<.5,theme+" 歌词行固定 "+text);
+                }
+                mini.LyricSlot.GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();
                 Check(mini.ActualHeight is > 150 and < 280, theme + " 高清封面不撑高迷你播放器");
                 mini.Pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 mini.Appearance.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 mini.Transparency.Value = 39; mini.Frost.Value = 0;
-                Check(!mini.NativeFrostActive && Math.Abs(mini.Glass.Opacity - .61) < .01 && mini.AppearancePanel.IsVisible, theme + " 小窗透明度与关闭毛玻璃");
+                await Task.Delay(100);
+                Check(mini.Mist.Opacity == 0 && Math.Abs(mini.Glass.Opacity - .61) < .01 && mini.AppearancePanel.IsVisible, theme + " 小窗透明度与关闭毛玻璃");
+                if (Environment.GetCommandLineArgs().Contains("--qa-mini-corners"))
+                    await VerifyMiniCornersAsync(mini, theme, Check);
                 mini.Frost.Value = 80;
                 mini.Left = main.Left + 130; mini.Top = main.Top + 150;
                 await Capture(mini, "mini-pinned-" + theme);
-                Store.Write("frost-" + theme + ".json", new { mini.NativeFrostActive });
+                Store.Write("frost-" + theme + ".json", new { mini.Mist.Opacity, mini.MistBlur.Radius });
                 vm.SaveSettings();
                 var saved = Store.Read("config.json", new AppSettings());
                 Check(saved.MiniPinned && saved.MiniFrost == 80 && saved.MiniTransparency == 39, theme + " 小窗外观与固定设置已保存");
@@ -162,7 +189,102 @@ internal static class AppearanceVerification
         catch (Exception e) { Store.Write("appearance-report.json", new { Result = "FAIL", e.Message, e.StackTrace, Passed = passed }); }
         finally { app.Exit(); }
     }
-    private static BitmapSource Artwork(int index, string title)
+
+    // Check the composited window over a known color, not just the WPF visual tree.
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr handle,IntPtr after,int x,int y,int width,int height,uint flags);
+    internal static async Task VerifyDesktopAsync(Window target, string name, Action<bool,string> check)
+    {
+        bool pinned = target.Topmost; var owner = target.Owner;
+        var plate = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false, ShowActivated = false, Topmost = true, AllowsTransparency=true,
+            Width = target.ActualWidth + 40, Height = target.ActualHeight + 40,
+            Left = target.Left - 20, Top = target.Top - 20,
+            Background = new SolidColorBrush(Color.FromRgb(235, 38, 179)) };
+        try
+        {
+            target.Topmost=true;
+            plate.Show();
+            target.Owner = plate;
+            target.Show();
+            target.Activate();
+            await Task.Delay(600);
+            if (!target.IsActive) { target.Activate(); await Task.Delay(400); }
+            if (!target.IsActive) throw new InvalidOperationException("测试窗口未位于前台，跳过桌面取样。");
+            var file = Path.Combine(Store.Root, name + "-desktop.png");
+            // Keep the opaque reference plate directly behind the test window.
+            var top = new System.Windows.Interop.WindowInteropHelper(target).Handle;
+            var background = new System.Windows.Interop.WindowInteropHelper(plate).Handle;
+            for (int attempt=0;attempt<4;attempt++)
+            {
+                SetWindowPos(background,new IntPtr(-1),0,0,0,0,0x13);
+                SetWindowPos(top,IntPtr.Zero,0,0,0,0,0x13);
+                await Task.Delay(240);
+                WindowAppearance.Capture(target,file);
+                using var sample=new System.Drawing.Bitmap(file);
+                bool Background(int x,int y)
+                {
+                    var pixel=sample.GetPixel(x,y);
+                    return pixel.R==235 && pixel.G==38 && pixel.B==179;
+                }
+                // Re-establish the fixture if a window intervened, without weakening the edge test.
+                if (Background(0,0) && Background(sample.Width-1,0) && Background(0,sample.Height-1) &&
+                    Background(sample.Width-1,sample.Height-1) && !Background(sample.Width/2,sample.Height/2)) break;
+                plate.Activate(); target.Activate();
+            }
+            using var pixels = new System.Drawing.Bitmap(file);
+            int r = (int)Math.Round(18 * VisualTreeHelper.GetDpi(target).DpiScaleX);
+            bool Pink(int x, int y)
+            {
+                var c = pixels.GetPixel(x,y);
+                return Math.Abs(c.R-235) + Math.Abs(c.G-38) + Math.Abs(c.B-179) < 12;
+            }
+            bool clear = true;
+            foreach (bool right in new[] {false,true})
+            foreach (bool bottom in new[] {false,true})
+            {
+                bool PlateAt(int x, int y) => Pink(right ? pixels.Width-1-x : x, bottom ? pixels.Height-1-y : y);
+                for (int y=0; y<r; y++)
+                for (int x=0; x<r; x++)
+                    if ((r-x)*(r-x)+(r-y)*(r-y) > (r+3)*(r+3)) clear &= PlateAt(x,y);
+                clear &= !PlateAt(r,r);
+            }
+            check(clear, name + " 桌面合成四角未出现额外底色");
+        }
+        finally { target.Owner = owner; plate.Close(); target.Topmost = pinned; }
+    }
+
+    private static async Task VerifyMiniCornersAsync(MiniPlayerWindow mini, string theme, Action<bool, string> check)
+    {
+        mini.Transparency.Value = 70;
+        try
+        {
+            foreach (int frost in new[] { 0, 80 })
+            {
+                mini.Frost.Value = frost;
+                await Task.Delay(150);
+                string path = Path.Combine(Store.Root, $"mini-corners-{theme}-{frost}.png");
+                UiVerification.Capture(mini, path);
+                using var pixels = new System.Drawing.Bitmap(path);
+                int radius = (int)Math.Round(mini.FrameEdge.CornerRadius.TopLeft * VisualTreeHelper.GetDpi(mini).DpiScaleX);
+                bool CornersMatch(Func<int, int, bool> contains, int offset, bool inside)
+                {
+                    int right = pixels.Width - 1 - offset, bottom = pixels.Height - 1 - offset;
+                    return contains(offset, offset) == inside && contains(right, offset) == inside
+                        && contains(offset, bottom) == inside && contains(right, bottom) == inside;
+                }
+                bool VisibleAt(int x, int y) => pixels.GetPixel(x, y).A > 0;
+                check(CornersMatch(VisibleAt, radius / 8, false) && CornersMatch(VisibleAt, radius * 5 / 8, true),
+                    $"{theme} 毛玻璃 {frost}% 时界面四角无漏色");
+
+                await VerifyDesktopAsync(mini, $"mini-{theme}-{frost}", check);
+            }
+        }
+        finally { mini.Transparency.Value = 39; }
+    }
+
+
+    internal static BitmapSource Artwork(int index, string title)
     {
         var colors = new[] { Color.FromRgb(44, 111, 126), Color.FromRgb(150, 101, 100), Color.FromRgb(95, 106, 155), Color.FromRgb(124, 137, 96), Color.FromRgb(143, 110, 65), Color.FromRgb(105, 90, 136) };
         var visual = new DrawingVisual(); using (var dc = visual.RenderOpen())

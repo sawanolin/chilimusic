@@ -6,6 +6,7 @@ using System.Windows.Threading;
 namespace ChiliMusic;
 public partial class MainWindow : Window
 {
+    private void ListeningClick(object sender, RoutedEventArgs e) => new ListeningWindow(Vm) { Owner=this }.ShowDialog();
     private App Host => (App)Application.Current; private PlayerViewModel Vm => Host.Vm;
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _coverTimer = new() { Interval = TimeSpan.FromMilliseconds(160) };
@@ -24,14 +25,13 @@ public partial class MainWindow : Window
         vm.BrowseArrived += _ => RefreshTide();
         vm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(vm.Section)) { _listMode = false; _offset = 0; }
+            if (e.PropertyName == nameof(vm.Section)) { _manualWall=null; _listMode = false; if (RemoteMode) _savedOffset=0; else _offset=0; }
             if (e.PropertyName is nameof(vm.Section) or nameof(vm.IsBrowsing)) RefreshTide();
         };
-        IsVisibleChanged += (_, _) => RefreshTide();
+        IsVisibleChanged += (_, _) => { if (RemoteMode) { if(IsVisible) ScheduleWall(); else ClearSea(); } else RefreshTide(); };
         Closed += (_, _) => { vm.Api.Netease.AccountChanged -= AccountWallChanged; vm.FavoritesChanged -= AccountWallChanged; ClearSea(); _wallRequest?.Cancel(); };
         SourceInitialized += (_, _) => AttachPreview();
         Loaded += (_, _) => ApplyGlass();
-        SizeChanged += (_, _) => { if (IsLoaded) ApplyGlass(); };
         LibraryList.AddHandler(Mouse.PreviewMouseDownEvent, new MouseButtonEventHandler(LibraryPointerDown), true);
         LibraryList.AddHandler(Mouse.MouseUpEvent, new MouseButtonEventHandler(LibraryPointerUp), true);
         AllowDrop = true; PreviewDragOver += (_, e) => { if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)) { e.Effects = DragDropEffects.Copy; e.Handled = true; } }; PreviewDrop += (_, e) => { if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)) { var files = (string[])e.Data.GetData(System.Windows.DataFormats.FileDrop); e.Handled = true; Vm.Run(() => Vm.OpenLocalFilesAsync(files)); } };
@@ -39,7 +39,10 @@ public partial class MainWindow : Window
         {
             bool songs = vm.ShowSongs && !System.Windows.Data.CollectionViewSource.GetDefaultView(vm.Results).IsEmpty;
             bool cards = !System.Windows.Data.CollectionViewSource.GetDefaultView(vm.Library).IsEmpty && (!vm.IsSearch || vm.ShowAlbums);
+            if (CloudArtist && cards && songs) { cards = _artistAlbums; songs = !cards; }
+            if (Vm.IsSearch && Vm.SearchCategory == "全部" && songs) cards = false;
             TrackRow.Height = new GridLength(cards ? songs ? 2 : 0 : 1, GridUnitType.Star);
+            LibraryList.Visibility = Shown(cards);
             LibraryRow.Height = new GridLength(cards ? 1 : 0, GridUnitType.Star);
             EmptyPanel.Visibility = Shown(!songs && !cards);
             if (!songs && !cards) UpdateEmptyState();
@@ -49,7 +52,7 @@ public partial class MainWindow : Window
         System.Windows.Data.CollectionViewSource.GetDefaultView(vm.Results).CollectionChanged += (_, _) => LayoutRows(); System.Windows.Data.CollectionViewSource.GetDefaultView(vm.Library).CollectionChanged += (_, _) => LayoutRows();
         Loaded += (_, _) => { UpdateNavigation(); CategoryBox.SelectedIndex = FormatBox.SelectedIndex = 0; SortBox.SelectedItem = SortBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == vm.AlbumSort); };
         vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Navigation)) UpdateNavigation(); if (e.PropertyName is nameof(vm.ShowSongs) or nameof(vm.ShowAlbums) or nameof(vm.Section) or nameof(vm.IsBrowsing) or nameof(vm.BrowseFailed)) LayoutRows(); if (e.PropertyName is nameof(vm.IsBrowsing) or nameof(vm.HasMore) or nameof(vm.BrowseFailed)) UpdateBrowseFooter(); if (e.PropertyName is nameof(vm.ArtistFilter) or nameof(vm.AlbumFilter)) { int filters = (string.IsNullOrWhiteSpace(vm.ArtistFilter) ? 0 : 1) + (string.IsNullOrWhiteSpace(vm.AlbumFilter) ? 0 : 1); FilterButton.ToolTip = filters == 0 ? "筛选与搜索范围" : $"筛选与搜索范围 · {filters} 项"; } };
-        _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); Vm.Run(() => string.IsNullOrWhiteSpace(SearchBox.Text) ? Vm.ClearSearchAsync() : Vm.BrowseAsync("搜索", SearchBox.Text)); };
+        _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); Vm.Run(() => string.IsNullOrWhiteSpace(SearchBox.Text) ? Vm.ClearSearchAsync() : Vm.BrowseAsync("搜索", SearchBox.Text.Trim())); };
         _coverTimer.Tick += (_, _) => { _coverTimer.Stop(); RefreshVisibleCovers(); };
         LibraryList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(BrowseScrolled)); TracksList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(BrowseScrolled));
         IsVisibleChanged += (_, _) => { if (IsVisible) { _coverTimer.Start(); } else { _coverTimer.Stop(); Vm.ReleaseBrowseImages(); } };
@@ -58,14 +61,15 @@ public partial class MainWindow : Window
         var qm = new ContextMenu(); AddItem(qm, "移除所选", RemoveSelectedQueueRows); AddItem(qm, "上移", () => Vm.Move(SelectedQueueIndex, SelectedQueueIndex - 1)); AddItem(qm, "下移", () => Vm.Move(SelectedQueueIndex, SelectedQueueIndex + 1)); QueueList.ContextMenu = qm;
         TracksList.SelectionMode = SelectionMode.Extended;
         AddItem(menu, "加入歌单…", () => Host.ShowTools("歌单", TracksList.SelectedItems.Cast<Track>().ToArray()));
-        AddItem(menu, "下载到离线缓存", () => Vm.Run(() => Vm.DownloadSelectionAsync(SelectedTracks().Where(t => !t.IsLocal && !t.IsNetease).ToArray())));
+        AddItem(menu, "下载", () => DownloadTracks(SelectedTracks()));
         AddItem(menu, "添加音乐文件夹…", OpenMusicFolder);
-        var albumsMenu = new ContextMenu(); AddItem(albumsMenu, "打开", () => { if (LibraryList.SelectedItem is LibraryItem item) Vm.Run(() => Vm.BrowseAsync(item.Title, item: item)); }); AddItem(albumsMenu, "下载专辑", () => { if (LibraryList.SelectedItem is LibraryItem item) { Host.ShowTools("离线"); Vm.Run(() => Vm.DownloadAlbumAsync(item)); } }); LibraryList.ContextMenu = albumsMenu; LibraryList.PreviewMouseRightButtonDown += SelectRightClick;
+        var albumsMenu = new ContextMenu(); AddItem(albumsMenu, "打开", () => { if (LibraryList.SelectedItem is LibraryItem item) Vm.Run(() => Vm.BrowseAsync(item.Title, item: item)); }); AddItem(albumsMenu, "下载专辑", () => { if (LibraryList.SelectedItem is LibraryItem item) { if (item.Id.StartsWith("ncm:") && !Vm.Api.Netease.LoggedIn) { Host.ShowNetease(); return; } Host.ShowTools("离线"); Vm.Run(() => Vm.DownloadAlbumAsync(item)); } }); LibraryList.ContextMenu = albumsMenu; LibraryList.PreviewMouseRightButtonDown += SelectRightClick;
         AddItem(qm, "保存到歌单…", () => Host.ShowTools("歌单", Vm.Queue.ToArray()));
         TracksList.PreviewMouseRightButtonDown += SelectRightClick; QueueList.PreviewMouseRightButtonDown += SelectRightClick;
         InitializeInteractions(menu, qm, albumsMenu);
         InitializeBrowsePosition();
         InitializeProduct();
+        InitializeMusicNavigation(LayoutRows);
     }
     private static void AddItem(ContextMenu menu, string name, Action action) { var item = new MenuItem { Header = name }; item.Click += (_, _) => action(); menu.Items.Add(item); }
     private static ListBoxItem? Row(DependencyObject? node) { while (node != null && node is not ListBoxItem) node = node is FrameworkContentElement content ? content.Parent : VisualTreeHelper.GetParent(node); return node as ListBoxItem; }
@@ -75,19 +79,28 @@ public partial class MainWindow : Window
     internal void ApplyGlass()
     {
         int amount = SystemParameters.HighContrast ? 0 : Math.Clamp(Vm.Settings.GlassTransparency, 0, 55);
-        bool blurred = FloatingWindow.Frost(this, amount == 0 ? 0 : 60);
-        GlassBase.Opacity = 1 - amount * (blurred ? .01 : .005);
-        WindowAtmosphere.Opacity = amount == 0 ? 1 : .16;
-        GlassArt.Opacity = amount * .0028;
-        GlassLight.Opacity = amount == 0 ? 0 : Theme.IsDark ? .21 : .78;
+        // A separate native acrylic backdrop has its own silhouette on layered windows.
+        // Keep all translucent artwork inside the single WPF content clip.
+        GlassBase.Transparency = StageBase.Transparency = amount;
     }
 
-    private void Navigate(object sender, RoutedEventArgs e) { _searchTimer.Stop(); Vm.Run(() => Vm.NavigateSectionAsync(((Button)sender).Content.ToString()!)); }
+    private void Navigate(object sender, RoutedEventArgs e)
+    {
+        _searchTimer.Stop();
+        string section = ((Button)sender).Content.ToString()!;
+        if (Vm.IsNeteaseCatalog && !Vm.Api.Netease.LoggedIn &&
+            section is "我喜欢的音乐" or "私人 FM" or "音乐云盘" or "收藏专辑" or "每日推荐" or "最近播放")
+        {
+            Host.ShowNetease();
+            return;
+        }
+        Vm.Run(() => Vm.NavigateSectionAsync(section));
+    }
     private void UpdateNavigation()
     {
         foreach (var button in NavigationStack.Children.OfType<Button>())
         {
-            bool selected = button.Content.ToString() == Vm.Navigation;
+            bool selected = button.Content.ToString() == Vm.Navigation || button == FavoritesNavigation && Vm.Navigation == "收藏";
             button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
             button.SetResourceReference(Button.ForegroundProperty, selected ? "AccentBrush" : "TextBrush");
             button.ApplyTemplate();
@@ -111,7 +124,8 @@ public partial class MainWindow : Window
             Vm.Section is "本地音乐" or "所有歌曲" or "专辑" or "歌手" or "最近添加";
         bool ready = !Vm.IsBrowsing;
         bool connect = !Vm.IsSearch && Vm.CatalogSource == "navidrome" && !Vm.Api.NavidromeConfigured;
-        bool login = !Vm.IsSearch && Vm.IsNeteaseCatalog && !Vm.Api.Netease.LoggedIn;
+        bool login = !Vm.IsSearch && Vm.IsNeteaseCatalog && !Vm.Api.Netease.LoggedIn &&
+            Vm.Section is "收藏" or "我喜欢的音乐" or "音乐云盘" or "每日推荐" or "私人 FM" or "最近播放" or "歌单" or "收藏专辑";
         EmptyClear.Visibility = Shown(ready && Vm.IsSearch);
         EmptyReset.Visibility = Shown(ready && filtered);
         EmptyAdd.Visibility = Shown(ready && library && !filtered);

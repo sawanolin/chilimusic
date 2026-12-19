@@ -18,10 +18,10 @@ internal sealed class LanHttpServer(Func<LanRequest, CancellationToken, Task<Lan
     private CancellationTokenSource? _lifetime;
     private readonly SemaphoreSlim _clients = new(24, 24);
     public int Port { get; private set; }
-    public void Start(int port)
+    public void Start(int port,bool loopback=false)
     {
         if (_listener != null) return;
-        var listener = new TcpListener(IPAddress.Any, port); listener.Start(24);
+        var listener = new TcpListener(loopback ? IPAddress.Loopback : IPAddress.Any, port); listener.Start(24);
         Port = ((IPEndPoint)listener.LocalEndpoint).Port; _listener = listener; _lifetime = new();
         _ = AcceptAsync(listener, _lifetime.Token);
     }

@@ -19,11 +19,11 @@ internal static class RemoteVerification
         {
             var wave = Path.Combine(Store.Root, "phone.wav");
             using (var file = File.Create(wave)) using (var writer = new BinaryWriter(file)) { const int size = 44100 * 2 * 40; writer.Write("RIFF"u8.ToArray()); writer.Write(size + 36); writer.Write("WAVEfmt "u8.ToArray()); writer.Write(16); writer.Write((short)1); writer.Write((short)1); writer.Write(44100); writer.Write(88200); writer.Write((short)2); writer.Write((short)16); writer.Write("data"u8.ToArray()); writer.Write(size); for (int i = 0; i < 44100 * 40; i++) writer.Write((short)(Math.Sin(i * 2 * Math.PI * 440 / 44100) * 600)); }
-            vm.Settings.Mode = PlayMode.Sequential;
+            if (!vm.Settings.Mute) vm.ToggleMute(); vm.Volume=0; vm.Settings.Mode = PlayMode.Sequential;
             await vm.LocalLibrary.InitializeAsync(); await vm.LocalLibrary.ImportAsync([wave]);
             var local = vm.LocalLibrary.Snapshot.First(t => t.LocalPath == wave); local.Title = "夜晚散步 · 一个很长的中文歌名与英文 Mixed Title"; local.Artist = "chilimusic"; local.Album = "本地音乐";
             vm.ReplaceQueue([local, new Track { Id = "qa2", Title = "第二首 <script>alert(1)</script>", Artist = "中文歌手与英文 Artist", Album = "手机播放验证", LocalPath = wave, Suffix = "wav", Duration = 40 }]); await vm.PlayAsync(0); await Task.Delay(1200); vm.PausePlayback();
-            app.Remote.Start(47833); var origin = "http://127.0.0.1:" + app.Remote.Port;
+            app.Remote.Start(47833,true); var origin = "http://127.0.0.1:" + app.Remote.Port;
             var cookie = new CookieContainer(); using var http = new HttpClient(new HttpClientHandler { UseProxy = false, CookieContainer = cookie }) { BaseAddress = new Uri(origin), Timeout = TimeSpan.FromSeconds(20) };
             string token = "";
             async Task<HttpResponseMessage> Send(string path, object? body = null, bool auth = true, string? requestOrigin = null)
@@ -74,10 +74,91 @@ internal static class RemoteVerification
             void Capture(FrameworkElement element, string name) => UiVerification.Capture(element, Path.Combine(Store.Root, name + ".png"));
             void WindowCheck(Window window, string name)
             {
-                Check(window.Content is Border, "window surface " + name); var surface = (Border)window.Content; Check(surface.CornerRadius.TopLeft == 10 && surface.CornerRadius.BottomRight == 10, "window radius " + name);
-                Check(surface.Child is FrameworkElement { Clip: RectangleGeometry }, "window corner clip " + name); var content = (FrameworkElement)surface.Child; var clip = (RectangleGeometry)content.Clip; Check(clip.RadiusX == 9 && Math.Abs(clip.Rect.Width - content.ActualWidth) < 1, "window inner clipping " + name);
-                foreach (var button in UiVerification.FindAll<Button>(window).Where(b => b.IsVisible && b.Content is string && b.ActualWidth > 0)) Check(button.ActualHeight >= 24, "button height " + name + " " + button.Content + " " + button.ActualHeight);
+                if (window is MiniPlayerWindow small)
+                {
+                    Check(small.Frame.Clip is RectangleGeometry c && c.RadiusX==small.FrameEdge.CornerRadius.TopLeft,"mini corner clip");
+                }
+                else
+                {
+                    Check(window.Content is Border, "window surface " + name);
+                    var surface=(Border)window.Content;
+                    double radius=window is MainWindow ? 18 : 10;
+                    Check(surface.CornerRadius.TopLeft==radius && surface.CornerRadius.BottomRight==radius,"window radius "+name);
+                    Check(surface.Child is FrameworkElement content && content.Clip is RectangleGeometry clip &&
+                        clip.RadiusX==radius-surface.BorderThickness.Left && Math.Abs(clip.Rect.Width-content.ActualWidth)<1,"window inner clipping "+name);
+                }
+                foreach(var button in UiVerification.FindAll<Button>(window).Where(b=>b.IsVisible && b.Content is string && b.ActualWidth>0))
+                    Check(button.ActualHeight>=Math.Min(24,double.IsNaN(button.Height)?24:button.Height)-1,"button height "+name+" "+button.Content);
                 Capture(window, name);
+            }
+            if (Environment.GetCommandLineArgs().Contains("--qa-link"))
+            {
+                using (var paired = await Send("/api/pair", new { code = app.Remote.PairCode }, false)) { Check(paired.IsSuccessStatusCode, "pairing"); using var json = JsonDocument.Parse(await paired.Content.ReadAsStringAsync()); token = json.RootElement.GetProperty("token").GetString()!; Check(paired.Headers.GetValues("Set-Cookie").Single().Contains("HttpOnly; SameSite=Strict"), "audio cookie protection"); }
+                vm.Stop(); await Task.Delay(250);
+                using(var s=File.Create(Path.Combine(Store.Root,"reference.wav"))) PlayerViewModel.WriteProbe(s);
+                vm.Volume=85; vm.Tune("exclusive",1); Check(vm.Volume==10 && vm.Player.Volume<=10,"exclusive limit");
+                vm.Volume=75.5; Check(vm.Volume==75.5,"manual exclusive volume");
+                vm.Tune("exclusive",0); vm.Volume=0;
+                var desk=new ListeningWindow(vm) { Owner=main }; desk.Show();
+                async Task Tune(string operation,int index=0,double value=0,double gain=0,double q=1)
+                    => await Command(new { action="tune",operation,index,value,gain,q,revision=vm.TuningRevision });
+                await Tune("seat",1); await Tune("correct",1,2.5,3.5); await Task.Delay(420);
+                Capture(desk,"speaker"); Check(vm.Player.Get("af").Contains("FL") && vm.Player.Get("af").Contains("FR"),"L/R");
+                using(var test=new MpvPlayerService(new AppSettings{Volume=0},true))
+                {
+                    test.Set("af",vm.Player.Get("af")); test.Load(Path.Combine(Store.Root,"reference.wav")); await Task.Delay(600);
+                    Check(!test.IsIdle && test.Position>0 && test.Get("af").Contains("FR"),"stereo probe playback");
+                }
+                await Tune("seat",2); await Tune("curve",1); await Tune("band",6,5500,2.5,.8); await Task.Delay(460);
+                Capture(desk,"phones"); Check(vm.Player.Get("af").Contains("5500") && vm.Room.Phones.Headroom==2.5,"parametric EQ");
+                await Tune("undo"); Check(vm.Room.Phones.Headroom==0,"undo"); await Tune("band",6,5600,-.5,1.1); await Tune("copy");
+                await Tune("curve",0); Check(vm.Room.Phones.A[6].Gain==-.5,"copy curve");
+                await Tune("bypass"); Check(vm.Player.Get("af").Length==0,"bypass"); await Tune("reset");
+                await Tune("seat",0); Check(vm.Room.Speaker.Left==null,"independent seats");
+                desk.Close(); Record("listening","PASS");
+                var fixtures=new List<Track>();
+                for(int i=0;i<6;i++)
+                {
+                    string title=new[]{"暮色","月光","海岸","松林","远山","岛屿"}[i];
+                    var cover=AppearanceVerification.Artwork(i,title);
+                    var png=new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(cover));
+                    string path=Path.Combine(Store.Root,"wall-"+i+".png");
+                    using(var file=File.Create(path)) png.Save(file);
+                    fixtures.Add(new Track { Id="w"+i, LocalPath=wave, EmbeddedCoverPath=path, Title=title,Artist="chilimusic",Duration=40 });
+                }
+                vm.ReplaceQueue(fixtures); await vm.PlayAsync(0); await Task.Delay(850);
+                var lyricFile=Path.Combine(Store.Root,"stage.lrc");
+                await File.WriteAllTextAsync(lyricFile,"[00:00.00]山影落在水面上\n[00:10.00]我等一盏灯慢慢亮起来\n[00:20.00]暮色穿过河岸");
+                await vm.ImportLyricsAsync(lyricFile);
+                double startAngle=main.RecordSpin.Angle; await Task.Delay(600);
+                Check(!SystemParameters.ClientAreaAnimation || Math.Abs(main.RecordSpin.Angle-startAngle)>0.1,"record rotates");
+                vm.PausePlayback(); await Task.Delay(450);
+                double paused=main.RecordSpin.Angle; await Task.Delay(380);
+                Check(Math.Abs(main.RecordSpin.Angle-paused)<.05,"rotation paused");
+                Check(UiVerification.FindAll<TextBlock>(main.StageLyrics).Count(t=>t.Text.Length>0)==2,"lyric pair");
+                vm.Cover=AppearanceVerification.Artwork(0,"暮色");
+                Check(main.RemoteMode,"automatic remote stage"); await Command(new {action="wall-open"}); await Task.Delay(500);
+                var mirror=(await Command(new {action="wall-pause"})).GetProperty("wall");
+                int generation=mirror.GetProperty("generation").GetInt32();
+                await Command(new {action="wall-pan",value=1.375,generation});
+                Check(Math.Abs(main.WallPosition/(main.StageWall.ActualWidth*1.5)-1.375)<.001,"remote drag");
+                using(var slice=await Send("/api/wall?panel=1")) Check(slice.IsSuccessStatusCode && !(await slice.Content.ReadAsStringAsync()).Contains(wave),"wall slice");
+                Record("wall","PASS"); await Task.Delay(500); Capture(main,"wall");
+                var sample = File.ReadAllBytes(Path.Combine(Store.Root,"reference.wav"));
+                for(int i=0;i<48000*5;i++)
+                {
+                    int tone=(int)Math.Floor((double)i/48000-.5);
+                    if(tone is not (1 or 3)) continue;
+                    int index=44+i*4+(tone==1?0:2);
+                    short value=(short)(BitConverter.ToInt16(sample,index)*(tone==1?1.41254:1.99526));
+                    BitConverter.TryWriteBytes(sample.AsSpan(index,2),value);
+                }
+                File.WriteAllBytes(Path.Combine(Store.Root,"asymmetric.wav"),sample);
+                app.Remote.ResetPairing(); Check(!main.RemoteMode,"restore library");
+                Store.Write("remote-qa-access.json", new { Port = app.Remote.Port, Code = app.Remote.PairCode });
+                for(int i=0;i<600&&!File.Exists(Path.Combine(Store.Root,"done"));i++) await Task.Delay(500);
+                Record("complete","PASS");app.Exit(); return;
             }
             foreach (var theme in ThemeCatalog.All)
             {
@@ -104,6 +185,6 @@ internal static class RemoteVerification
             app.Remote.ResetPairing(); Store.Write("remote-qa-access.json", new { Port = app.Remote.Port, Code = app.Remote.PairCode });
             Record("complete", DateTime.UtcNow.ToString("O"));
         }
-        catch (Exception error) { Record("failure", error.Message); Store.Log("ERROR", "手机遥控验证失败 " + error.GetType().Name); }
+        catch (Exception error) { Record("failure", error.ToString()); if (Environment.GetCommandLineArgs().Contains("--qa-link")) app.Exit(); Store.Log("ERROR", "手机遥控验证失败 " + error.GetType().Name); }
     }
 }

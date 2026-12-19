@@ -17,15 +17,29 @@ public sealed partial class NeteaseClient
     }
     public static string RawId(string id) { string raw = id.StartsWith("ncm:", StringComparison.Ordinal) ? id[4..] : id; if (!long.TryParse(raw, out long number) || number <= 0) throw new ApiException("网易云歌曲编号无效。"); return raw; }
     private static string Text(JsonElement row, string key, string fallback = "") => NavidromeApiClient.Text(row, key, fallback);
-    private static double Number(JsonElement row, string key) => row.TryGetProperty(key, out var value) && value.TryGetDouble(out double n) ? n : 0;
+    private static double Number(JsonElement row, string key) => row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double n) ? n : 0;
     private static IEnumerable<JsonElement> Rows(JsonElement root, string key) => root.TryGetProperty(key, out var rows) && rows.ValueKind == JsonValueKind.Array ? rows.EnumerateArray() : [];
     private Track Song(JsonElement row)
     {
         var album = row.TryGetProperty("al", out var al) ? al : row.TryGetProperty("album", out al) ? al : default;
         string id = "ncm:" + Text(row, "id");
-        return new() { Id = id, Title = Text(row, "name"), Artist = string.Join(" / ", Rows(row, row.TryGetProperty("ar", out _) ? "ar" : "artists").Select(a => Text(a, "name"))), AlbumId = album.ValueKind == JsonValueKind.Object ? "ncm:" + Text(album, "id") : "", Album = album.ValueKind == JsonValueKind.Object ? Text(album, "name") : "", CoverArt = album.ValueKind == JsonValueKind.Object && Text(album, "picUrl").Length > 0 ? "ncm-cover:" + Text(album, "picUrl") : null, Duration = (Number(row, "dt") > 0 ? Number(row, "dt") : Number(row, "duration")) / 1000, Suffix = "mp3", TrackNumber = (uint)Math.Max(0, Number(row, "no")), Starred = _liked?.Contains(id) == true ? "liked" : null };
+        var artists = Rows(row, row.TryGetProperty("ar", out _) ? "ar" : "artists")
+            .Select(a => new ArtistLink("ncm:" + Text(a, "id"), Text(a, "name"))).Where(a => a.Name.Length > 0).ToArray();
+        return new() { Id = id, Artists = artists, Title = Text(row, "name"), Artist = string.Join(" / ", artists.Select(a => a.Name)), AlbumId = album.ValueKind == JsonValueKind.Object ? "ncm:" + Text(album, "id") : "", Album = album.ValueKind == JsonValueKind.Object ? Text(album, "name") : "", CoverArt = album.ValueKind == JsonValueKind.Object && Text(album, "picUrl").Length > 0 ? "ncm-cover:" + Text(album, "picUrl") : null, Duration = (Number(row, "dt") > 0 ? Number(row, "dt") : Number(row, "duration")) / 1000, Suffix = "mp3", TrackNumber = (uint)Math.Max(0, Number(row, "no")), Starred = _liked?.Contains(id) == true ? "liked" : null };
     }
-    private static object Item(JsonElement row, string kind) => new { id = "ncm:" + Text(row, "id"), name = Text(row, "name"), artist = row.TryGetProperty("artist", out var artist) && artist.ValueKind == JsonValueKind.Object ? Text(artist, "name") : kind == "playlist" ? "网易云歌单" : "", coverArt = Text(row, "picUrl", Text(row, "coverImgUrl")).Length > 0 ? "ncm-cover:" + Text(row, "picUrl", Text(row, "coverImgUrl")) : null };
+    private static object Item(JsonElement row, string kind) => new { id = "ncm:" + Text(row, "id"), name = Text(row, "name"), artist = row.TryGetProperty("artist", out var artist) && artist.ValueKind == JsonValueKind.Object ? Text(artist, "name") : kind == "playlist" ? PlaylistByline(row) : kind == "artist" ? "歌手" : "专辑", coverArt = Text(row, "picUrl", Text(row, "coverImgUrl")).Length > 0 ? "ncm-cover:" + Text(row, "picUrl", Text(row, "coverImgUrl")) : null };
+    private static string PlaylistByline(JsonElement row)
+    {
+        string creator = row.TryGetProperty("creator", out var user) && user.ValueKind == JsonValueKind.Object
+            ? Text(user, "nickname") : "";
+        return (creator.Length > 0 ? creator : "网易云歌单") + (Number(row, "trackCount") > 0 ? $" · {Number(row,"trackCount")} 首" : "");
+    }
+    internal async Task<string[]> HotSearchAsync(CancellationToken ct)
+    {
+        var data = await RequestAsync("/api/search/hot", new() { ["type"] = 1111 }, ct);
+        return data.TryGetProperty("result", out var result) ? Rows(result, "hots")
+            .Select(r => Text(r, "first")).Where(s => s.Length > 0).Distinct().Take(10).ToArray() : [];
+    }
     private static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
     private async Task EnsureAccountAsync(CancellationToken ct) { if (!LoggedIn) throw new ApiException("请先扫码登录网易云音乐。"); if (UserId.Length == 0) await RefreshAccountAsync(ct); }
     private async Task<List<Track>> DetailsAsync(IEnumerable<string> ids, CancellationToken ct)
@@ -94,7 +108,13 @@ public sealed partial class NeteaseClient
     private async Task<List<Track>> PlaylistAsync(string id, int offset, int limit, CancellationToken ct)
     {
         var root = await RequestAsync("/api/v6/playlist/detail", new() { ["id"] = RawId(id), ["n"] = 100000, ["s"] = 0 }, ct);
-        var playlist = root.GetProperty("playlist"); var ids = Rows(playlist, "trackIds").Skip(offset).Take(limit).Select(t => Text(t, "id")).ToArray(); return await DetailsAsync(ids, ct);
+        var playlist = root.GetProperty("playlist");
+        var ids = Rows(playlist, "trackIds").Skip(offset).Take(limit).Select(t => Text(t, "id")).ToArray();
+        if (ids.Length == 0) return Rows(playlist, "tracks").Skip(offset).Take(limit).Select(Song).ToList();
+        var available = Rows(playlist, "tracks").DistinctBy(t => Text(t,"id")).ToDictionary(t => Text(t,"id"), Song);
+        foreach (var song in await DetailsAsync(ids.Where(id => !available.ContainsKey(id)), ct))
+            available[RawId(song.Id)] = song;
+        return ids.Where(available.ContainsKey).Select(id => available[id]).ToList();
     }
     public async Task<List<LyricsDocument>> LyricsAsync(string id, CancellationToken ct)
     {
@@ -118,15 +138,21 @@ public sealed partial class NeteaseClient
         {
             case "ping": return Json(new { status = "ok", type = "网易云音乐", version = "" });
             case "search3":
-                var songs = new List<Track>(); var albums = new List<object>(); var artists = new List<object>();
-                foreach (var (kind, countKey, offsetKey) in new[] { (1, "songCount", "songOffset"), (10, "albumCount", "albumOffset"), (100, "artistCount", "artistOffset") })
+                async Task<JsonElement[]> Search(int type, string name, int fallback)
                 {
-                    int count = Int(countKey, 30); if (count == 0) continue;
-                    var root = await RequestAsync("/api/cloudsearch/pc", new() { ["s"] = Arg("query"), ["type"] = kind, ["limit"] = Math.Min(100, count), ["offset"] = Int(offsetKey, 0), ["total"] = true }, ct);
-                    if (!root.TryGetProperty("result", out var found)) continue;
-                    if (kind == 1) songs.AddRange(Rows(found, "songs").Select(Song)); else foreach (var row in Rows(found, kind == 10 ? "albums" : "artists")) (kind == 10 ? albums : artists).Add(Item(row, kind == 10 ? "album" : "artist"));
+                    int count = Math.Min(100, Int(name + "Count", fallback));
+                    if (count == 0) return [];
+                    var root = await RequestAsync("/api/cloudsearch/pc", new() {
+                        ["s"] = Arg("query").Trim(), ["type"] = type, ["limit"] = count,
+                        ["offset"] = Int(name + "Offset", 0), ["total"] = true }, ct);
+                    return root.TryGetProperty("result", out var found) && found.ValueKind == JsonValueKind.Object
+                        ? Rows(found, name + "s").ToArray() : [];
                 }
-                return Json(new { searchResult3 = new { song = songs, album = albums, artist = artists } });
+                var pages = await Task.WhenAll(Search(1,"song",30), Search(10,"album",30),
+                    Search(100,"artist",30), Search(1000,"playlist",0));
+                return Json(new { searchResult3 = new {
+                    song = pages[0].Select(Song), album = pages[1].Select(r => Item(r,"album")),
+                    artist = pages[2].Select(r => Item(r,"artist")), playlist = pages[3].Select(r => Item(r,"playlist")) } });
             case "getAlbum":
                 var albumRoot = await RequestAsync("/api/v1/album/" + RawId(Arg("id")), ct: ct); return Json(new { album = new { song = Rows(albumRoot, "songs").Select(Song).ToArray() } });
             case "getPlaylist": return Json(new { playlist = new { entry = await PlaylistAsync(Arg("id"), Int("offset", 0), Int("size", 10000), ct) } });
@@ -179,7 +205,14 @@ public sealed partial class NeteaseClient
             case "getArtists":
                 var top = await RequestAsync("/api/artist/top", new() { ["limit"] = 100, ["offset"] = 0, ["total"] = true }, ct); return Json(new { artists = new { index = new[] { new { artist = Rows(top, "artists").Select(row => Item(row, "artist")).ToArray() } } } });
             case "getArtist":
-                var hot = await RequestAsync("/api/artist/albums/" + RawId(Arg("id")), new() { ["limit"] = 100, ["offset"] = 0, ["total"] = true }, ct); return Json(new { artist = new { album = Rows(hot, "hotAlbums").Select(row => Item(row, "album")).ToArray() } });
+                string artistId = RawId(Arg("id"));
+                int start = Int("offset", 0);
+                var records = RequestAsync("/api/artist/albums/" + artistId, new() { ["limit"] = Int("size",100), ["offset"] = start, ["total"] = true }, ct);
+                var popular = start == 0 ? RequestAsync("/api/v1/artist/" + artistId, ct: ct) : Task.FromResult(default(JsonElement));
+                await Task.WhenAll(records, popular);
+                var albums = Rows(await records, "hotAlbums").Select(row => Item(row, "album")).ToArray();
+                var tracks = start == 0 ? Rows(await popular, "hotSongs").Select(Song).ToArray() : [];
+                return Json(new { artist = new { album = albums, song = tracks } });
             case "scrobble":
                 var recentTrack = _recent.FirstOrDefault(r => r.UserId == UserId && r.Track?.Id == Arg("id"))?.Track; string sourceId = recentTrack?.AlbumId.StartsWith("ncm:") == true ? RawId(recentTrack.AlbumId) : "0";
                 if (LoggedIn && Arg("submission") != "true") await RequestAsync("/api/feedback/weblog", new() { ["logs"] = JsonSerializer.Serialize(new[] { new { action = "startplay", json = new { id = RawId(Arg("id")), type = "song", mainsite = "1", mainsiteWeb = "1", content = "id=" + sourceId } } }) }, ct, eapi: true);

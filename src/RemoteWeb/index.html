@@ -1,28 +1,484 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#EDF3F7"><title>chilimusic · 手机遥控</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body>
-<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
-<symbol id="icon-play" viewBox="0 0 24 24"><path d="m6.5 5 11 7-11 7Z"/></symbol><symbol id="icon-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol><symbol id="icon-previous" viewBox="0 0 24 24"><path d="M5 5v14m14-14L8 12l11 7Z"/></symbol><symbol id="icon-next" viewBox="0 0 24 24"><path d="M19 5v14M5 5l11 7-11 7Z"/></symbol><symbol id="icon-shuffle" viewBox="0 0 24 24"><path d="M3 6h3c6 0 6 12 12 12h3m-4-4 4 4-4 4M3 18h3c2 0 3-1 4-3m4-6c1-2 2-3 4-3h3m-4-4 4 4-4 4"/></symbol><symbol id="icon-repeat" viewBox="0 0 24 24"><path d="M4 10V7a3 3 0 0 1 3-3h13m-4-3 4 3-4 3M20 14v3a3 3 0 0 1-3 3H4m4-3-4 3 4 3"/></symbol><symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M3 12h18m-6-6 6 6-6 6"/></symbol><symbol id="icon-volume" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol><symbol id="icon-mute" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9Zm13 0 6 6m0-6-6 6"/></symbol><symbol id="icon-heart" viewBox="0 0 24 24"><path d="M12 20.75 3.5 12.25a5 5 0 0 1 7-7L12 6.75l1.5-1.5a5 5 0 0 1 7 7Z"/></symbol><symbol id="icon-note" viewBox="0 0 24 24"><path d="M9 17V6l11-3v11M9 6v4l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="15" rx="3" ry="2"/></symbol><symbol id="icon-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol><symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol><symbol id="icon-back" viewBox="0 0 24 24"><path d="m15.5 5-7 7 7 7"/></symbol><symbol id="icon-logout" viewBox="0 0 24 24"><path d="M10 3H4v18h6m4-9h7m-4-4 4 4-4 4"/></symbol>
-</defs></svg>
-<main class="shell">
-<header><strong class="brand">chilimusic</strong><button id="reconnect" class="text-button" hidden>重新连接</button><span id="connection" class="connection" role="status" aria-live="polite">未配对</span><button id="logout" class="icon" aria-label="断开并解除配对" title="断开并解除配对" hidden><svg><use href="#icon-logout"/></svg></button></header>
-<section id="pair" class="pair card"><div class="pair-mark"><svg><use href="#icon-note"/></svg></div><h1>连接电脑</h1><p>在电脑端开启“手机遥控”，<br>输入电脑上显示的六位配对码。</p><form id="pair-form"><label for="code">配对码</label><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000"><button id="pair-button" class="primary" type="submit">配对</button></form><p id="pair-error" class="form-error" role="alert"></p></section>
-<div id="app" hidden>
-<nav class="tabs" aria-label="页面"><button class="active" data-tab="player" aria-current="page">播放</button><button data-tab="queue">队列</button><button data-tab="library">曲库</button></nav>
-<section id="player" class="page">
-<div class="output card" role="group" aria-label="播放设备"><button id="computer-output" class="active" aria-pressed="true">电脑播放</button><button id="phone-output" aria-pressed="false">手机播放</button></div>
-<button id="lyrics-toggle" class="text-button lyrics-toggle" aria-pressed="false">歌词</button><div class="artwork" id="artwork" tabindex="0" role="button" aria-label="点击封面查看歌词"><img id="cover" alt="当前歌曲封面" hidden><div id="cover-empty"><svg><use href="#icon-note"/></svg></div></div>
-<section id="phone-lyrics" hidden><div class="lyrics-controls"><span id="lyrics-status" class="muted">暂无歌词</span><label><input type="checkbox" id="lyrics-translation" checked> 翻译</label></div><div id="lyrics-lines" class="lyrics-lines" aria-label="同步歌词"></div><button id="lyrics-follow" class="text-button" hidden>回到正在播放</button></section><div class="song-heading"><div><h1 id="title">尚未播放</h1><p id="artist">从曲库选择一首歌曲</p></div><button id="favorite" class="icon" aria-label="收藏" title="收藏"><svg><use href="#icon-heart"/></svg></button></div>
-<label class="sr-only" for="seek">播放进度</label><input id="seek" class="range" type="range" min="0" max="1" step="0.1" value="0"><div class="times"><span id="position">0:00</span><span id="duration">0:00</span></div>
-<div class="play-controls"><button id="shuffle-button" class="icon" aria-label="切换随机播放"><svg><use href="#icon-shuffle"/></svg></button><button data-action="previous" class="icon" aria-label="上一首"><svg><use href="#icon-previous"/></svg></button><button id="play-button" class="play-button" aria-label="播放"><svg><use href="#icon-play"/></svg></button><button data-action="next" class="icon" aria-label="下一首"><svg><use href="#icon-next"/></svg></button><button id="mode" class="icon mode" aria-label="顺序播放"><svg><use href="#icon-arrow"/></svg><small id="repeat-one" hidden>1</small></button></div>
-<div class="volume"><button id="mute" class="icon" aria-label="静音"><svg><use href="#icon-volume"/></svg></button><label class="sr-only" for="volume">音量</label><input id="volume" class="range" type="range" min="0" max="100" step="1" value="80"><output id="volume-value">80</output></div>
-<section class="card next-card"><div class="section-heading"><h2>接下来</h2><button id="show-queue" class="text-button">全部队列</button></div><div id="next-list" class="song-list"></div></section>
-<p id="output-hint" class="footnote">音乐由电脑播放</p>
-</section>
-<section id="queue" class="page" hidden><div class="section-heading"><h1>播放队列</h1><span id="queue-count" class="muted">0 首</span></div><div id="queue-list" class="card song-list"></div><button id="queue-more" class="load-more" hidden>加载更多</button></section>
-<section id="library" class="page" hidden><form id="search-form" class="search-row"><label class="sr-only" for="search">搜索歌曲、歌手或专辑</label><input id="search" placeholder="搜索歌曲、歌手、专辑" type="search" maxlength="120"><button class="primary" type="submit">搜索</button></form><div class="library-heading"><label class="sr-only" for="source">音乐来源</label><select id="source"><option value="server">Navidrome</option><option value="netease">网易云音乐</option><option value="local">本地音乐</option><option value="offline">离线音乐</option><option value="favorite">本地收藏</option></select><button id="album-back" class="text-button" hidden>返回曲库</button></div><label class="sr-only" for="library-view">曲库分类</label><select id="library-view" class="library-view"><option value="newest">最近添加</option><option value="recent">最近播放</option><option value="favorites">网易云收藏</option><option value="daily">网易云每日推荐</option></select><h2 id="library-title">最近添加</h2><div id="library-list" class="card song-list"></div><button id="library-more" class="load-more" hidden>加载更多</button></section>
-<footer><span id="theme-name"></span><span>chilimusic</span></footer>
-</div>
-</main><div id="toast" role="status" hidden></div><audio id="audio" preload="metadata"></audio>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#EDF3F7" />
+    <title>chilimusic · 手机遥控</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <symbol id="icon-play" viewBox="0 0 24 24">
+          <path d="m6.5 5 11 7-11 7Z" />
+        </symbol>
+        <symbol id="icon-pause" viewBox="0 0 24 24">
+          <path d="M8 5v14M16 5v14" />
+        </symbol>
+        <symbol id="icon-previous" viewBox="0 0 24 24">
+          <path d="M5 5v14m14-14L8 12l11 7Z" />
+        </symbol>
+        <symbol id="icon-next" viewBox="0 0 24 24">
+          <path d="M19 5v14M5 5l11 7-11 7Z" />
+        </symbol>
+        <symbol id="icon-shuffle" viewBox="0 0 24 24">
+          <path
+            d="M3 6h3c6 0 6 12 12 12h3m-4-4 4 4-4 4M3 18h3c2 0 3-1 4-3m4-6c1-2 2-3 4-3h3m-4-4 4 4-4 4"
+          />
+        </symbol>
+        <symbol id="icon-repeat" viewBox="0 0 24 24">
+          <path
+            d="M4 10V7a3 3 0 0 1 3-3h13m-4-3 4 3-4 3M20 14v3a3 3 0 0 1-3 3H4m4-3-4 3 4 3"
+          />
+        </symbol>
+        <symbol id="icon-arrow" viewBox="0 0 24 24">
+          <path d="M3 12h18m-6-6 6 6-6 6" />
+        </symbol>
+        <symbol id="icon-volume" viewBox="0 0 24 24">
+          <path
+            d="M3 9v6h4l5 4V5L7 9Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"
+          />
+        </symbol>
+        <symbol id="icon-mute" viewBox="0 0 24 24">
+          <path d="M3 9v6h4l5 4V5L7 9Zm13 0 6 6m0-6-6 6" />
+        </symbol>
+        <symbol id="icon-heart" viewBox="0 0 24 24">
+          <path
+            d="M12 20.75 3.5 12.25a5 5 0 0 1 7-7L12 6.75l1.5-1.5a5 5 0 0 1 7 7Z"
+          />
+        </symbol>
+        <symbol id="icon-note" viewBox="0 0 24 24">
+          <path d="M9 17V6l11-3v11M9 6v4l11-3" />
+          <ellipse cx="6" cy="18" rx="3" ry="2" />
+          <ellipse cx="17" cy="15" rx="3" ry="2" />
+        </symbol>
+        <symbol id="icon-more" viewBox="0 0 24 24">
+          <circle cx="5" cy="12" r="1" />
+          <circle cx="12" cy="12" r="1" />
+          <circle cx="19" cy="12" r="1" />
+        </symbol>
+        <symbol id="icon-close" viewBox="0 0 24 24">
+          <path d="m6 6 12 12M6 18 18 6" />
+        </symbol>
+        <symbol id="icon-back" viewBox="0 0 24 24">
+          <path d="m15.5 5-7 7 7 7" />
+        </symbol>
+        <symbol id="icon-logout" viewBox="0 0 24 24">
+          <path d="M10 3H4v18h6m4-9h7m-4-4 4 4-4 4" />
+        </symbol>
+        <symbol id="icon-grid" viewBox="0 0 24 24">
+          <path d="M3 3h8v10H3zM15 3h6v5h-6zM3 17h8v4H3zM15 12h6v9h-6z" />
+        </symbol>
+        <symbol id="icon-queue" viewBox="0 0 24 24">
+          <path d="M4 5h16M4 12h11M4 19h8m5-5 5 3-5 3z" />
+        </symbol>
+        <symbol id="icon-library" viewBox="0 0 24 24">
+          <path d="M4 4v16M9 4v16M14 5l6 14" />
+        </symbol>
+        <symbol id="icon-tune" viewBox="0 0 24 24">
+          <path d="M5 3v9m0 4v5m7-18v3m0 4v11m7-18v11m0 4v3" />
+          <circle cx="5" cy="14" r="2" />
+          <circle cx="12" cy="8" r="2" />
+          <circle cx="19" cy="16" r="2" />
+        </symbol>
+      </defs>
+    </svg>
+    <main class="shell">
+      <header>
+        <strong class="brand"><i></i>chilimusic</strong
+        ><button id="reconnect" class="text-button" hidden>重新连接</button
+        ><span
+          id="connection"
+          class="connection"
+          role="status"
+          aria-live="polite"
+          >未配对</span
+        ><button
+          id="logout"
+          class="icon"
+          aria-label="断开并解除配对"
+          title="断开并解除配对"
+          hidden
+        >
+          <svg><use href="#icon-logout" /></svg>
+        </button>
+      </header>
+      <section id="pair" class="pair card">
+        <div class="pair-mark">
+          <svg><use href="#icon-note" /></svg>
+        </div>
+        <h1>连接电脑</h1>
+        <p>在电脑端开启“手机遥控”，<br />输入电脑上显示的六位配对码。</p>
+        <form id="pair-form">
+          <label for="code">配对码</label
+          ><input
+            id="code"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            required
+            placeholder="000000"
+          /><button id="pair-button" class="primary" type="submit">配对</button>
+        </form>
+        <p id="pair-error" class="form-error" role="alert"></p>
+      </section>
+      <div id="app" hidden>
+        <nav class="tabs" aria-label="页面">
+          <button data-tab="player" class="active" aria-current="page">
+            <svg><use href="#icon-note" /></svg>播放</button
+          ><button data-tab="queue">
+            <svg><use href="#icon-queue" /></svg>队列</button
+          ><button data-tab="wall">
+            <svg><use href="#icon-grid" /></svg>专辑墙</button
+          ><button data-tab="library">
+            <svg><use href="#icon-library" /></svg>曲库</button
+          ><button data-tab="tuning">
+            <svg><use href="#icon-tune" /></svg>调音
+          </button>
+        </nav>
+        <section id="player" class="page">
+          <div class="player-top">
+            <div class="output card" role="group" aria-label="播放设备">
+              <button id="computer-output" class="active" aria-pressed="true">
+                电脑播放</button
+              ><button id="phone-output" aria-pressed="false">手机播放</button>
+            </div>
+            <button
+              id="lyrics-toggle"
+              class="text-button lyrics-toggle"
+              aria-pressed="false"
+            >
+              歌词
+            </button>
+          </div>
+          <div
+            class="artwork"
+            id="artwork"
+            tabindex="0"
+            role="button"
+            aria-label="点击封面查看歌词"
+          >
+            <img id="cover" alt="当前歌曲封面" hidden />
+            <div id="cover-empty">
+              <svg><use href="#icon-note" /></svg>
+            </div>
+          </div>
+          <section id="phone-lyrics" hidden>
+            <div class="lyrics-controls">
+              <span id="lyrics-status" class="muted">暂无歌词</span
+              ><label
+                ><input type="checkbox" id="lyrics-translation" checked />
+                翻译</label
+              >
+            </div>
+            <div
+              id="lyrics-lines"
+              class="lyrics-lines"
+              aria-label="同步歌词"
+            ></div>
+            <button id="lyrics-follow" class="text-button" hidden>
+              回到正在播放
+            </button>
+          </section>
+          <div class="song-heading">
+            <div>
+              <h1 id="title">尚未播放</h1>
+              <p id="artist">从曲库选择一首歌曲</p>
+            </div>
+            <button id="favorite" class="icon" aria-label="收藏" title="收藏">
+              <svg><use href="#icon-heart" /></svg>
+            </button>
+          </div>
+          <label class="sr-only" for="seek">播放进度</label
+          ><input
+            id="seek"
+            class="range"
+            type="range"
+            min="0"
+            max="1"
+            step="0.1"
+            value="0"
+          />
+          <div class="times">
+            <span id="position">0:00</span><span id="duration">0:00</span>
+          </div>
+          <div class="play-controls">
+            <button id="shuffle-button" class="icon" aria-label="切换随机播放">
+              <svg><use href="#icon-shuffle" /></svg></button
+            ><button data-action="previous" class="icon" aria-label="上一首">
+              <svg><use href="#icon-previous" /></svg></button
+            ><button id="play-button" class="play-button" aria-label="播放">
+              <svg><use href="#icon-play" /></svg></button
+            ><button data-action="next" class="icon" aria-label="下一首">
+              <svg><use href="#icon-next" /></svg></button
+            ><button id="mode" class="icon mode" aria-label="顺序播放">
+              <svg><use href="#icon-arrow" /></svg
+              ><small id="repeat-one" hidden>1</small>
+            </button>
+          </div>
+          <div class="volume">
+            <button id="mute" class="icon" aria-label="静音">
+              <svg><use href="#icon-volume" /></svg></button
+            ><label class="sr-only" for="volume">音量</label
+            ><input
+              id="volume"
+              class="range"
+              type="range"
+              min="0"
+              max="100"
+              step="0.5"
+              value="80"
+            /><output id="volume-value">80</output>
+          </div>
+          <section class="card next-card">
+            <div class="section-heading">
+              <h2>接下来</h2>
+              <button id="show-queue" class="text-button">全部队列</button>
+            </div>
+            <div id="next-list" class="song-list"></div>
+          </section>
+          <p id="output-hint" class="footnote">音乐由电脑播放</p>
+        </section>
+        <section id="queue" class="page" hidden>
+          <div class="section-heading">
+            <h1>播放队列</h1>
+            <span id="queue-count" class="muted">0 首</span>
+          </div>
+          <div id="queue-list" class="card song-list"></div>
+          <button id="queue-more" class="load-more" hidden>加载更多</button>
+        </section>
+        <section id="library" class="page" hidden>
+          <form id="search-form" class="search-row">
+            <label class="sr-only" for="search">搜索歌曲、歌手或专辑</label
+            ><input
+              id="search"
+              placeholder="搜索歌曲、歌手、专辑"
+              type="search"
+              maxlength="120"
+            /><button class="primary" type="submit">搜索</button>
+          </form>
+          <div class="library-heading">
+            <label class="sr-only" for="source">音乐来源</label
+            ><select id="source">
+              <option value="server">Navidrome</option>
+              <option value="netease">网易云音乐</option>
+              <option value="local">本地音乐</option>
+              <option value="offline">离线音乐</option>
+              <option value="favorite">本地收藏</option></select
+            ><button id="album-back" class="text-button" hidden>
+              返回曲库
+            </button>
+          </div>
+          <label class="sr-only" for="library-view">曲库分类</label
+          ><select id="library-view" class="library-view">
+            <option value="newest">最近添加</option>
+            <option value="recent">最近播放</option>
+            <option value="favorites">网易云收藏</option>
+            <option value="daily">网易云每日推荐</option>
+          </select>
+          <h2 id="library-title">最近添加</h2>
+          <div id="library-list" class="card song-list"></div>
+          <button id="library-more" class="load-more" hidden>加载更多</button>
+        </section>
+        <section id="wall" class="page" hidden>
+          <div id="mosaic" aria-label="上下拖动专辑墙">
+            <div id="strip"></div>
+            <div id="wall-empty">
+              <svg><use href="#icon-grid" /></svg>
+              <button id="pick-song">从曲库选歌</button>
+            </div>
+            <div class="wall-head">
+              <span id="wall-caption">远程播放</span
+              ><button id="wall-pause">暂停流动</button>
+            </div>
+          </div>
+          <div id="deck">
+            <div class="deck-line">
+              <button class="icon" id="wall-queue" aria-label="播放队列">
+                <svg><use href="#icon-queue" /></svg>
+              </button>
+              <button id="wall-now">尚未播放</button>
+              <button class="icon" id="wall-tune" aria-label="调音">
+                <svg><use href="#icon-tune" /></svg>
+              </button>
+            </div>
+            <input
+              id="wall-seek"
+              type="range"
+              class="range"
+              min="0"
+              step="0.1"
+              value="0"
+              aria-label="播放进度"
+            />
+            <div class="deck-line">
+              <button id="wall-library" class="icon" aria-label="曲库">
+                <svg><use href="#icon-library" /></svg>
+              </button>
+              <button data-action="previous" class="icon" aria-label="上一首">
+                <svg><use href="#icon-previous" /></svg>
+              </button>
+              <button
+                class="play-button"
+                aria-label="播放或暂停"
+                id="wall-toggle"
+              ></button>
+              <button data-action="next" class="icon" aria-label="下一首">
+                <svg><use href="#icon-next" /></svg>
+              </button>
+              <button id="wall-more" class="icon" aria-label="完整播放页">
+                <svg><use href="#icon-more" /></svg>
+              </button>
+            </div>
+          </div>
+        </section>
+        <section id="tuning" class="page" hidden>
+          <div class="section-heading">
+            <h1>听音空间</h1>
+            <span class="muted">电脑输出</span>
+          </div>
+          <button class="primary wide" hidden id="return-pc">
+            切回电脑，试听调音效果
+          </button>
+          <div class="card tuning-card">
+            <div class="segment">
+              <button data-seat="0">电脑前</button
+              ><button data-seat="1">沙发</button
+              ><button data-seat="2">耳机</button>
+            </div>
+            <div class="section-heading">
+              <h2>播放音量</h2>
+              <strong id="volume-readout"></strong>
+            </div>
+            <input
+              class="range"
+              type="range"
+              min="0"
+              max="100"
+              step="0.5"
+              id="fine-volume"
+              aria-label="调节音量"
+            />
+            <div class="adjust">
+              <button id="quieter">− 0.5</button
+              ><button id="louder">＋ 0.5</button
+              ><button id="silent">静音</button>
+            </div>
+            <label class="section-heading"
+              >WASAPI 独占输出<input
+                id="exclusive"
+                type="checkbox"
+                role="switch"
+            /></label>
+            <p>
+              启用独占、独占启动或更换独占设备时，起始音量最高
+              10%。之后可手动调至 100%。
+            </p>
+          </div>
+          <div class="card tuning-card" id="speaker">
+            <div class="section-heading">
+              <h2>音箱 · 低频校正</h2>
+              <button id="speaker-bypass" class="text-button"></button>
+            </div>
+            <div class="channels">
+              <div>左声道<strong id="left"></strong></div>
+              <div>右声道<strong id="right"></strong></div>
+            </div>
+            <p>
+              选好位置，手机放在耳朵高度。测量会暂停歌曲，电脑依次播放左、右声道的
+              500 Hz 和 80 Hz 测量音。请先调低音量。
+            </p>
+            <button class="primary wide" id="measure">开始测量</button>
+            <p id="probe-status" role="status"></p>
+            <details id="recording">
+              <summary>导入录音或手动填写</summary>
+              <p>
+                可从另一台设备开始录音，再点击播放测量音。录完整段后导入，音频只在本机分析。也可以用声级计比较两段音量，填写各声道低频高出的分贝数。
+              </p>
+              <input type="file" id="capture" accept="audio/*,video/mp4" />
+            </details>
+            <div class="channels">
+              <label
+                >左侧削减 · dB<input
+                  type="number"
+                  id="cut-l"
+                  min="0"
+                  max="12"
+                  step=".1"
+                  placeholder="0–12" /></label
+              ><label
+                >右侧削减 · dB<input
+                  type="number"
+                  id="cut-r"
+                  min="0"
+                  max="12"
+                  step=".1"
+                  placeholder="0–12"
+              /></label>
+            </div>
+            <button id="save-cuts" class="wide">保存到当前位置</button>
+          </div>
+          <div class="card tuning-card" id="phones" hidden>
+            <h2>耳机 · 参数均衡器</h2>
+            <select id="profiles" aria-label="耳机档案"></select>
+            <div class="search-row">
+              <input
+                id="new-name"
+                placeholder="新档案名称"
+                maxlength="32"
+              /><button id="create-profile">新建耳机</button>
+            </div>
+            <div class="segment">
+              <button id="curve-a">曲线 A</button
+              ><button id="curve-b">曲线 B</button><button id="ab">旁路</button>
+            </div>
+            <p id="attenuation"></p>
+            <select id="bands" aria-label="频段"></select>
+            <label class="section-heading"
+              >中心频率 · Hz<input id="hz" type="number" min="20" max="20000"
+            /></label>
+            <label
+              >增益 <output id="gain-label"></output
+              ><input
+                type="range"
+                class="range"
+                id="gain"
+                min="-12"
+                max="12"
+                step=".25"
+            /></label>
+            <label
+              >Q <output id="q-label"></output
+              ><input
+                type="range"
+                class="range"
+                id="q"
+                min=".1"
+                max="10"
+                step=".1"
+            /></label>
+            <p id="band-tip"></p>
+            <button class="primary wide" id="apply-band">应用这一段</button>
+            <div class="adjust">
+              <button id="undo">撤销</button><button id="zero">曲线归零</button
+              ><button id="copy">复制到另一组</button>
+            </div>
+            <p>
+              建议保留 A 原声，在 B 上每次调 0.25–0.5 dB。Q
+              越小影响范围越宽，初次可用 1。
+            </p>
+          </div>
+        </section>
+        <footer><span id="theme-name"></span><span>chilimusic</span></footer>
+      </div>
+    </main>
+    <div id="toast" role="status" hidden></div>
+    <audio id="audio" preload="metadata"></audio>
+  </body>
+</html>

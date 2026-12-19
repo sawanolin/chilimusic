@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace ChiliMusic;
 
+public sealed record ArtistLink(string Id, string Name);
+
 public sealed class Track : System.ComponentModel.INotifyPropertyChanged
 {
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
@@ -10,8 +12,10 @@ public sealed class Track : System.ComponentModel.INotifyPropertyChanged
     [JsonIgnore] public bool IsLocal => !string.IsNullOrEmpty(LocalPath);
     public string Id { get; set; } = "";
     public string Title { get; set; } = "";
+    public string ArtistId { get; set; } = "";
     public string Artist { get; set; } = "";
     public string Album { get; set; } = "";
+    public ArtistLink[] Artists { get; set; } = [];
     public string AlbumArtist { get; set; } = "";
     public string Edition { get; set; } = "";
     public string? CuePath { get; set; }
@@ -40,6 +44,9 @@ public sealed class Track : System.ComponentModel.INotifyPropertyChanged
     public DateTime FileModifiedUtc { get; set; }
     public bool Missing { get; set; }
     public bool Preview { get; set; }
+    [JsonIgnore] public string Heart => Starred == null ? "♡" : "♥";
+    [JsonIgnore] public string FavoriteAction => Starred == null ? "收藏歌曲" : "取消收藏";
+    [JsonIgnore] public bool CanDownload => !IsLocal;
     [JsonIgnore] public bool IsNetease => Id.StartsWith("ncm:", StringComparison.Ordinal);
     public string Fingerprint { get; set; } = "";
     [JsonIgnore] public string SourceLabel => IsLocal ? "本地" : IsNetease ? "网易云" : "Navidrome";
@@ -61,6 +68,7 @@ public sealed record AudioField(string Label, string Value);
 public sealed class AppSettings
 {
     public string CatalogSource { get; set; } = "navidrome";
+    public string DownloadQuality { get; set; } = "exhigh";
     public string NeteaseQuality { get; set; } = "auto";
     public bool NeteaseLyrics { get; set; } = true;
     public string Server { get; set; } = "";
@@ -78,6 +86,7 @@ public sealed class AppSettings
     public PlayMode Mode { get; set; }
     public int CoverCacheMb { get; set; } = 200;
     public bool Exclusive { get; set; }
+    public ListeningRoom Listening { get; set; } = new();
     public string AudioDevice { get; set; } = "auto";
     public string ReplayGain { get; set; } = "no";
     public double ReplayGainPreamp { get; set; }
@@ -87,6 +96,7 @@ public sealed class AppSettings
     public int GlassTransparency { get; set; } = 24;
     public int MiniFrost { get; set; } = 60;
     public bool TaskbarEnabled { get; set; } = true;
+    public bool TaskbarBloom { get; set; }
     public int TaskbarWidth { get; set; } = 316;
     public bool TaskbarShowArtist { get; set; } = true;
     public bool TaskbarShowCover { get; set; } = true;
@@ -101,6 +111,7 @@ public sealed class AppSettings
     public string AlbumSort { get; set; } = "newest";
     public string LocalView { get; set; } = "歌曲";
     public string LastSection { get; set; } = "最近添加";
+    public bool CloudDetailedTracks { get; set; }
     public bool DetailedTracks { get; set; } = true;
     public bool CompactTracks { get; set; }
     public bool DetailedAlbumTracks { get; set; }

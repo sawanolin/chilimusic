@@ -84,6 +84,8 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     private double _restorePosition;
     public PlayerViewModel(AppSettings settings, string password)
     {
+        if (settings.Exclusive) settings.Volume=Math.Clamp(settings.Volume,0,10);
+        try { settings.Listening.Validate(); } catch (Exception e) when (e is ArgumentException or NullReferenceException) { settings.Listening = new(); }
         Settings = settings; ApplyLyricAppearance(); Password = password; Api = new(settings, password); Player = new(settings); ApplyAudioProcessing(); Covers = new(Api);
         LocalLibrary = new(settings); Lyrics = new(Api); Offline = new(Api, settings); Playlists = new();
         Api.Netease.AccountChanged += OnNeteaseAccountChanged;
@@ -108,7 +110,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         };
         LocalLibrary.Updated += OnLocalLibraryUpdated; LocalLibrary.Progress += OnLibraryProgress;
         Offline.Progress += message => _dispatcher.BeginInvoke(() => { if (!_disposed) DownloadStatus = message; });
-        Offline.Updated += () => _dispatcher.BeginInvoke(() => { if (_disposed) return; Changed(nameof(OfflineEntries)); Changed(nameof(OfflineSize)); Changed(nameof(IsDownloading)); if (Navigation == "离线音乐") Run(() => BrowseAsync("离线音乐")); });
+        Offline.Updated += () => _dispatcher.BeginInvoke(() => { if (_disposed) return; Changed(nameof(OfflineEntries)); Changed(nameof(OfflineSize)); Changed(nameof(IsDownloading)); if (Section == "离线音乐") Run(() => BrowseAsync("离线音乐", remember: false)); });
         Run(LocalLibrary.InitializeAsync);
         ToggleCommand = new RelayCommand(() => Run(ToggleAsync)); NextCommand = new RelayCommand(() => Run(() => NextAsync(false))); PreviousCommand = new RelayCommand(() => Run(PreviousAsync));
         FavoriteCommand = new RelayCommand(() => Run(ToggleFavoriteAsync)); ModeCommand = new RelayCommand(CycleMode); MuteCommand = new RelayCommand(ToggleMute); ShuffleCommand = new RelayCommand(() => { Settings.Mode = Settings.Mode == PlayMode.Shuffle ? PlayMode.Sequential : PlayMode.Shuffle; Changed(nameof(ModeText)); Changed(nameof(ModeIcon)); SaveSettings(); PrepareNext(); });
@@ -129,12 +131,18 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     {
         bool active = !Player.IsIdle, paused = Player.IsPaused; double position = Position;
         bool outputChanged = Settings.AudioDevice != updated.AudioDevice || Settings.Exclusive != updated.Exclusive;
+        if (outputChanged)
+        {
+            StopProbe();
+            if (updated.Exclusive) { updated.Volume=Math.Clamp(updated.Volume,0,10); Player.Volume=updated.Volume; }
+        }
+        _undo=null; TuningRevision++;
         bool connectionChanged = Settings.Server != updated.Server || Settings.Username != updated.Username || Password != password || Settings.AllowUntrustedCertificate != updated.AllowUntrustedCertificate;
         if (outputChanged || connectionChanged) { CancelPrepared(); Player.Stop(); _loaded = false; _timer.Stop(); _playCts.Cancel(); Offline.ProtectedPath = null; }
         if (connectionChanged) Offline.Cancel();
         bool otherServer = !string.Equals(Settings.Server, updated.Server, StringComparison.OrdinalIgnoreCase) || Settings.Username != updated.Username;
         foreach (var prop in typeof(AppSettings).GetProperties()) prop.SetValue(Settings, prop.GetValue(updated));
-        Password = password; if (connectionChanged) Api.Configure(Settings, password);
+        Password = password; if (connectionChanged) { Api.Configure(Settings, password); Offline.AccountChanged(); }
         Player.Set("tls-verify", Settings.AllowUntrustedCertificate ? "no" : "yes"); Player.Set("audio-exclusive", Settings.Exclusive ? "yes" : "no");
         Player.Set("audio-device", Settings.AudioDevice); Player.Set("replaygain", Settings.ReplayGain); Player.Set("replaygain-preamp", Settings.ReplayGainPreamp.ToString(System.Globalization.CultureInfo.InvariantCulture)); Player.Set("prefetch-playlist", Settings.PrefetchNext ? "yes" : "no");
         Player.Volume = Settings.Volume; Player.Set("mute", Settings.Mute ? "yes" : "no");
@@ -150,6 +158,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     private void RefreshTrack() { Changed(nameof(QueueSummary)); Changed(nameof(PrioritySummary)); Changed(nameof(Current)); Changed(nameof(Title)); Changed(nameof(Artist)); Changed(nameof(Album)); Changed(nameof(FavoriteGlyph)); Changed(nameof(PlayGlyph)); }
     public async Task PlayAsync(int index, bool resume = false)
     {
+        StopProbe();
         if (index < 0 || index >= Queue.Count) return;
         ClearPlaybackFailure();
         CancelPrepared(); _order.Record(index);
@@ -211,7 +220,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         bool containerAmbiguous = expected is "aac" or "vorbis" or "dsf" or "dff";
         bool mismatch = codec.Length > 0 && !containerAmbiguous && expected.Length > 0 && actual != expected;
         bool httpMismatch = _responseType != null && Current.ContentType != null && !string.Equals(_responseType, Current.ContentType, StringComparison.OrdinalIgnoreCase) && !(_responseType == "application/octet-stream");
-        Quality = Current.IsNetease ? Current.Preview ? "网易云试听" : "网易云播放" : Current.IsLocal ? "本地播放" : mismatch || httpMismatch ? "服务端转码" : codec.Length > 0 && expected.Length > 0 && !containerAmbiguous && actual == expected ? "Direct Play" : "播放中";
+        Quality = Current.IsNetease && Offline.GetPath(Current) != null ? "网易云离线播放" : Current.IsNetease ? Current.Preview ? "网易云试听" : "网易云播放" : Current.IsLocal ? "本地播放" : mismatch || httpMismatch ? "服务端转码" : codec.Length > 0 && expected.Length > 0 && !containerAmbiguous && actual == expected ? "Direct Play" : "播放中";
         var rate = Player.Get("audio-params/samplerate"); var sampleFormat = Player.Get("audio-params/format"); var channels = Player.Get("audio-params/channel-count");
         static string Value(int n, string unit) => n > 0 ? $"{n} {unit}" : "—";
         Changed(nameof(DetailedOutput)); AudioInfo = $"格式：{Current.Format}\n采样率：{(Current.SamplingRate > 0 ? Value(Current.SamplingRate, "Hz") : rate.Length > 0 ? rate + " Hz" : "—")}\n位深：{Value(Current.BitDepth, "bit")}\n声道：{(Current.ChannelCount > 0 ? Current.ChannelCount.ToString() : channels.Length > 0 ? channels : "—")}\n码率：{Value(Current.BitRate, "kbps")}\n播放：{Quality}\n解码：{(codec.Length > 0 ? codec.ToUpperInvariant() : "—")}\n输出：WASAPI{(Settings.Exclusive ? " 独占" : " 共享")}";
@@ -236,7 +245,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         if (Player.IsIdle) { if (Current != null) await PlayAsync(Index, true); else if (Queue.Count > 0) await PlayAsync(0); else await RandomAsync(false); }
         else if (Player.IsPaused) Player.Resume(); else Player.Pause(); Changed(nameof(PlayGlyph)); Media?.Status(Player.IsIdle, Player.IsPaused);
     }
-    public void Stop() { if (MobileOutput) SeekRevision++; MobilePlaying = false; CancelPrepared(); _playCts.Cancel(); _loaded = false; _reconnecting = false; _timer.Stop(); Player.Stop(); Position = 0; _restorePosition = 0; Offline.ProtectedPath = null; Changed(nameof(PlayGlyph)); Media?.Status(true, false); Status = "已停止"; SaveQueue(); }
+    public void Stop() { StopProbe(); if (MobileOutput) SeekRevision++; MobilePlaying = false; CancelPrepared(); _playCts.Cancel(); _loaded = false; _reconnecting = false; _timer.Stop(); Player.Stop(); Position = 0; _restorePosition = 0; Offline.ProtectedPath = null; Changed(nameof(PlayGlyph)); Media?.Status(true, false); Status = "已停止"; SaveQueue(); }
     public void Seek(double position) { SeekRevision++; if (MobileOutput) { Position = Math.Clamp(position, 0, Duration); UpdateLyricPosition(); SaveQueue(); } else if (!Player.IsIdle) { Player.Seek(position + (Current?.StartOffset ?? 0)); Position = position; UpdateLyricPosition(); SaveQueue(); } }
     public async Task NextAsync(bool automatic)
     {
@@ -249,13 +258,13 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     public Task PreviousAsync() { int previous = _order.Previous(); return PlayAsync(previous >= 0 ? previous : Math.Max(0, Index - 1)); }
     public IReadOnlyList<int> UpcomingIndices(int maximum = 3) => _order.Upcoming(Index, Settings.Mode, maximum);
     public void CycleMode() { Settings.Mode = (PlayMode)(((int)Settings.Mode + 1) % 4); Changed(nameof(ModeText)); Changed(nameof(ModeIcon)); SaveSettings(); PrepareNext(); }
-    public void ToggleMute() { Settings.Mute = !Settings.Mute; Player.Set("mute", Settings.Mute ? "yes" : "no"); Changed(nameof(MuteText)); SaveSettings(); }
+    public void ToggleMute() { StopProbe(); Settings.Mute = !Settings.Mute; Player.Set("mute", Settings.Mute ? "yes" : "no"); Changed(nameof(MuteText)); SaveSettings(); }
     private bool _savingFavorite;
     internal event Action? FavoritesChanged;
     internal event Action<string>? FavoriteFeedback;
-    public async Task ToggleFavoriteAsync()
+    public Task ToggleFavoriteAsync() => ToggleTrackFavoriteAsync(Current);
+    public async Task ToggleTrackFavoriteAsync(Track? track)
     {
-        var track = Current;
         if (track == null || _savingFavorite) return;
         _savingFavorite = true;
         try
@@ -364,5 +373,5 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         await BrowseAsync("本地音乐"); if (added.Count == 0) return; int first = Queue.Count; AddRange(added, false); if (!appendOnly) await PlayAsync(first);
     }
     private async Task ScrobbleQuietlyAsync(string id, bool submission) { try { await Api.ScrobbleAsync(id, submission); } catch (ApiException) { Store.Log("WARNING", "播放记录暂时无法同步"); } }
-    public void Dispose() { if (_disposed) return; SaveQueue(); SaveSettings(); _disposed = true; LocalLibrary.Dispose(); Offline.Dispose(); _sleepTimer.Stop(); _playCts.Cancel(); _browseCts.Cancel(); _timer.Stop(); _saveTimer.Stop(); Media?.Dispose(); Player.Dispose(); Api.Dispose(); _playCts.Dispose(); _browseCts.Dispose(); }
+    public void Dispose() { if (_disposed) return; StopProbe(); SaveQueue(); SaveSettings(); _disposed = true; LocalLibrary.Dispose(); Offline.Dispose(); _sleepTimer.Stop(); _playCts.Cancel(); _browseCts.Cancel(); _timer.Stop(); _saveTimer.Stop(); Media?.Dispose(); Player.Dispose(); Api.Dispose(); _playCts.Dispose(); _browseCts.Dispose(); }
 }

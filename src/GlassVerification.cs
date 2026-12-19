@@ -24,10 +24,10 @@ internal static class GlassVerification
             results["buttons"] = main.TaskbarItemInfo.ThumbButtonInfos.Count(b => b.Command != null).ToString();
             vm.Settings.GlassTransparency = 0;
             main.ApplyGlass();
-            results["opaque"] = main.GlassBase.Opacity.ToString();
+            results["opaque"] = (1 - main.GlassBase.Transparency / 100d).ToString();
             vm.Settings.GlassTransparency = 40;
             main.ApplyGlass();
-            results["glass"] = main.GlassBase.Opacity.ToString();
+            results["glass"] = (1 - main.GlassBase.Transparency / 100d).ToString();
             for (int n = 0; n < 100 && vm.IsBrowsing; n++) await Task.Delay(150);
             results["wall"] = (main.CloudHome.Children.Count-1).ToString();
             await Task.Delay(4500);

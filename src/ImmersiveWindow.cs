@@ -86,6 +86,22 @@ internal sealed class ImmersiveWindow : Window
         var title = new TextBlock { TextAlignment = TextAlignment.Center, FontSize = 27, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 20, 0, 7), TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 78 }; title.SetBinding(TextBlock.TextProperty, new Binding("Title")); title.SetBinding(ToolTipProperty, new Binding("Title")); record.Children.Add(title);
         var artist = new TextBlock { TextAlignment = TextAlignment.Center, FontSize = 15, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 5) }; artist.SetBinding(TextBlock.TextProperty, new Binding("Artist")); record.Children.Add(artist);
         var album = new TextBlock { TextAlignment = TextAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis }; album.SetBinding(TextBlock.TextProperty, new Binding("Album")); album.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); record.Children.Add(album);
+        void Link(TextBlock label, bool showArtist)
+        {
+            label.Cursor = System.Windows.Input.Cursors.Hand;
+            label.ToolTip = showArtist ? "查看歌手" : "查看专辑";
+            label.MouseEnter += (_,_) => label.TextDecorations = TextDecorations.Underline;
+            label.MouseLeave += (_,_) => label.TextDecorations = null;
+            label.MouseLeftButtonUp += (_,e) =>
+            {
+                if (vm.Current is not Track song || string.IsNullOrWhiteSpace(label.Text)) return;
+                e.Handled = true;
+                Close();
+                Application.Current.Windows.OfType<MainWindow>().FirstOrDefault()?.FollowSong(song,showArtist);
+            };
+        }
+        Link(artist,true);
+        Link(album,false);
         var format = new TextBlock { FontSize = 10 }; format.SetBinding(TextBlock.TextProperty, new Binding("Current.Format")); var badge = new Border { Child = format, Background = new SolidColorBrush(Color.FromArgb(52,255,255,255)), CornerRadius = new CornerRadius(12), Padding = new Thickness(7, 3, 7, 3), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) }; badge.SetBinding(ToolTipProperty, new Binding("AudioInfo")); record.Children.Add(badge); content.Children.Add(record);
         void FitArtwork() { double size = Math.Clamp(Math.Min(record.ActualWidth / 1.26, content.ActualHeight - 174), 120, 360);
             artwork.Width = size * 1.26; artwork.Height = size; }

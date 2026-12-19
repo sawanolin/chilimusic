@@ -16,7 +16,7 @@ public partial class MainWindow
         {
             Vm.BrowseViewport = _restoringBrowse && _pendingBrowseViewport != null ? _pendingBrowseViewport : new(BrowseScroll(VisibleSongList)?.VerticalOffset ?? 0,
                 BrowseScroll(LibraryList)?.VerticalOffset ?? 0,
-                VisibleSongList.SelectedItems.Cast<Track>().ToArray(), LibraryList.SelectedItem as LibraryItem);
+                VisibleSongList.SelectedItems.Cast<Track>().ToArray(), LibraryList.SelectedItem as LibraryItem, _artistAlbums);
             _pendingBrowseViewport = null; ++_browseRestoreVersion; _restoringBrowse = true; _coverTimer.Stop();
         };
         Vm.BrowseArrived += state =>

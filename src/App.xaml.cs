@@ -41,7 +41,7 @@ public partial class App : Application
             return;
         }
         if (e.Args.Contains("--qa-slot")) SlotVerification.SetCurrentProcessExplicitAppUserModelID("ChiliMusic.BloomQA");
-        if (e.Args.Contains("--qa-slot") || e.Args.Contains("--qa-glass") || e.Args.Contains("--qa-appearance") || e.Args.Contains("--qa-product") || e.Args.Contains("--qa-browse") || e.Args.Contains("--qa-remote") || e.Args.Contains("--qa-quality") || e.Args.Contains("--qa-immersive") || e.Args.Contains("--qa-usability") || e.Args.Contains("--qa-netease-ui") || e.Args.Contains("--qa-netease-full")) { FeatureVerification.RequireIsolatedProfile(); _remoteQa = true; }
+        if (e.Args.Contains("--qa-player") || e.Args.Contains("--qa-slot") || e.Args.Contains("--qa-glass") || e.Args.Contains("--qa-appearance") || e.Args.Contains("--qa-product") || e.Args.Contains("--qa-browse") || e.Args.Contains("--qa-remote") || e.Args.Contains("--qa-quality") || e.Args.Contains("--qa-immersive") || e.Args.Contains("--qa-usability") || e.Args.Contains("--qa-netease-ui") || e.Args.Contains("--qa-netease-full")) { FeatureVerification.RequireIsolatedProfile(); _remoteQa = true; }
         _mutex = new Mutex(true, @"Local\" + InstanceName, out _ownsMutex);
         if (!_ownsMutex) { try { using var pipe = new NamedPipeClientStream(".", InstanceName, PipeDirection.Out); await pipe.ConnectAsync(2000); using var writer = new StreamWriter(pipe, System.Text.Encoding.UTF8, leaveOpen: true); await writer.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(e.Args.Where(IsFileArgument).ToArray())); await writer.FlushAsync(); } catch (IOException) { } catch (TimeoutException) { } Shutdown(); return; }
         DispatcherUnhandledException += (_, args) => { Store.Log("ERROR", $"UI 异常 {args.Exception.GetType().Name}"); if (Vm != null) Vm.Status = "操作发生异常，请重试。"; args.Handled = true; };
@@ -54,7 +54,9 @@ public partial class App : Application
             Remote = new(Vm);
             try { Vm.Media = new(new WindowInteropHelper(_mini).Handle); Vm.Media.ButtonPressed += button => Dispatcher.BeginInvoke(() => OnMedia(button)); } catch (Exception ex) { Vm.Status = "系统媒体控制初始化失败"; Store.Log("ERROR", $"SMTC 初始化失败 {ex.GetType().Name}"); }
             CreateTray(); _taskbar = new(Vm, this); Vm.SettingsChanged += OnSettingsChanged; Store.Write("taskbar-diagnostics.json", _taskbar.Diagnostics()); _functionKeys = new(Vm); SystemEvents.UserPreferenceChanged += OnPreferences; _ = ListenAsync();
+            if (e.Args.Contains("--qa-slot")) { settings.TaskbarBloom = true; _taskbar.Refresh(); }
             if (e.Args.Contains("--qa-slot")) Vm.Run(() => SlotVerification.RunAsync(this, _taskbar)); else if (e.Args.Contains("--qa-glass")) Vm.Run(() => GlassVerification.RunAsync(this, _taskbar));
+            else if (e.Args.Contains("--qa-player")) Vm.Run(() => PlayerVerification.RunAsync(this, _taskbar));
             else if (e.Args.Contains("--qa-appearance")) Vm.Run(() => AppearanceVerification.RunAsync(this));
             else if (e.Args.Contains("--qa-product")) Vm.Run(() => ProductVerification.RunAsync(this));
             else if (e.Args.Contains("--qa-netease-full")) Vm.Run(() => NeteaseVerification.FullAsync(this));
@@ -151,10 +153,28 @@ public partial class App : Application
     }
     public void ShowMain(bool queue = false, bool search = false)
     {
-        _mini?.Hide(); bool created = _main == null; _main ??= new(Vm); _main.Show(); _main.WindowState = WindowState.Normal; _main.Activate(); if (created) Vm.Run(() => Vm.BrowseAsync(Vm.HasDiscovery ? "发现音乐" : Vm.Settings.LastSection is "所有歌曲" or "最近添加" or "专辑" or "歌手" or "歌单" or "本地音乐" or "离线音乐" or "本机历史" ? Vm.Settings.LastSection : Vm.IsLocalCatalog ? "本地音乐" : "最近添加")); if (queue) _main.FocusQueue(); if (search) _main.FocusSearch();
+        _mini?.Hide(); bool created = _main == null; _main ??= new(Vm); _main.Show(); _main.WindowState = WindowState.Normal; _main.Activate(); if (created) Vm.Run(() => Vm.BrowseAsync(Vm.HasDiscovery ? "发现音乐" : Vm.Settings.LastSection is "所有歌曲" or "最近添加" or "专辑" or "歌手" or "歌单" or "本地音乐" or "离线音乐" or "本机历史" ? Vm.Settings.LastSection : Vm.IsLocalCatalog ? "本地音乐" : "最近添加")); if (queue || search) _main.SetRemoteMode(false); if (queue) _main.FocusQueue(); if (search) _main.FocusSearch();
     }
     public void ShowSettings() { _mini?.Hide(); if (_settingsWindow != null) { _settingsWindow.Activate(); return; } _settingsWindow = new(Vm); _settingsWindow.Closed += (_, _) => _settingsWindow = null; _settingsWindow.Show(); }
+    internal void RemotePlayback(bool enabled)
+    {
+        if (Exiting) return;
+        if (enabled)
+        {
+            _remoteWindow?.Close();
+            _immersiveWindow?.Hide();
+            if (_main is not { IsVisible:true } || _main.WindowState==WindowState.Minimized) ShowMain();
+        }
+        _main?.SetRemoteMode(enabled);
+    }
     public void ShowRemote() { if (_remoteWindow == null) { _remoteWindow = new(Remote); _remoteWindow.Closed += (_, _) => _remoteWindow = null; } _remoteWindow.Show(); _remoteWindow.Activate(); }
+    internal void ToggleTaskbar()
+    {
+        Vm.Settings.TaskbarEnabled = !Vm.Settings.TaskbarEnabled;
+        Vm.SaveSettings();
+        _settingsWindow?.SyncTaskbar(Vm.Settings.TaskbarEnabled);
+        OnSettingsChanged();
+    }
     private void OnSettingsChanged() { _taskbar?.Refresh(); _main?.ApplyGlass(); _main?.ConfigurePreview(); _immersiveWindow?.ConfigureSlot(); }
     public void ShowTools(string tab, IEnumerable<Track>? selection = null)
     {

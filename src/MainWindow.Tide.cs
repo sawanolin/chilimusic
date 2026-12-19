@@ -10,17 +10,37 @@ namespace ChiliMusic;
 public partial class MainWindow
 {
     private double _offset;
+    private Track[]? _manualWall;
+    private IReadOnlyList<Track> TideTracks => RemoteMode ? Vm.Queue : _manualWall != null ? _manualWall : Vm.Results;
+    private int _wallGeneration;
+    private bool DefaultTide => Vm.HasDiscovery && Vm.BrowseItem == null && Vm.Section is "每日推荐" or "我喜欢的音乐";
+    private void AlbumWallClick(object sender, RoutedEventArgs e)
+    {
+        if (!OpenAlbumWall()) Vm.Status="先打开歌曲列表或加入播放队列，再查看专辑墙";
+    }
+    internal bool OpenAlbumWall()
+    {
+        if (Tide.IsVisible) return true;
+        IEnumerable<Track> tracks=Vm.Results.Count>0 ? Vm.Results : Vm.Queue.Count>0 ? Vm.Queue :
+            Vm.IsLocalCatalog ? Vm.LocalLibrary.Snapshot : Array.Empty<Track>();
+        var snapshot=tracks.ToArray();
+        if (snapshot.Length==0) return false;
+        _manualWall=snapshot; _offset=0; _listMode=false;
+        RefreshTide(); return true;
+    }
     private bool _listMode, _paused = !SystemParameters.ClientAreaAnimation;
 
     private readonly DispatcherTimer _layoutDelay = new() { Interval = TimeSpan.FromMilliseconds(95) };
 
     private void RefreshTide()
     {
-        if (Tide == null) return;
-        bool page = Vm.HasDiscovery && Vm.BrowseItem == null && Vm.Section is "每日推荐" or "我喜欢的音乐";
-        bool available = page && !Vm.IsBrowsing && Vm.Results.Count > 0;
+        if (Tide == null || RemoteMode) return;
+        bool page = _manualWall!=null || DefaultTide;
+        bool available = page && (_manualWall!=null || !Vm.IsBrowsing) && TideTracks.Count > 0;
         bool visible = available && !_listMode;
         ShowTide.Visibility = available && _listMode ? Visibility.Visible : Visibility.Collapsed;
+        TideHeading.Text=_manualWall==null ? Vm.Section : "专辑墙";
+        if (WallScroll!=null) { WallScroll.Opacity=visible ? 0 : 1; WallScroll.IsHitTestVisible=!visible; }
         Tide.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         BrowseSurface.Visibility = visible || Vm.HasDiscovery && Vm.Section == "发现音乐" && Vm.BrowseItem == null
             ? Visibility.Collapsed : Visibility.Visible;
@@ -47,13 +67,13 @@ public partial class MainWindow
         if (_rendering) CompositionTarget.Rendering -= Drift;
         _rendering = false;
         _pressed = _dragging = false;
-        if (Sea.IsMouseCaptured) Sea.ReleaseMouseCapture();
+        if (ActiveCanvas.IsMouseCaptured) ActiveCanvas.ReleaseMouseCapture();
         _previousFrame = default;
         _velocity = _remaining = 0;
         _firstPanel = int.MinValue;
         foreach (var item in _panels.Values) { item.Lifetime.Cancel(); item.Lifetime.Dispose(); }
         _panels.Clear();
-        Sea.Children.Clear();
+        Sea.Children.Clear(); StageWall.Children.Clear(); StageMist.Children.Clear();
         SeaMist.Children.Clear();
     }
 
@@ -62,8 +82,11 @@ public partial class MainWindow
         TidePane.Clip = new RectangleGeometry(new Rect(e.NewSize), 19, 19);
         RefreshTide();
     }
-    private void TideBack(object sender, RoutedEventArgs e) => Vm.Run(() => Vm.NavigateSectionAsync("发现音乐"));
-    private void TideList(object sender, RoutedEventArgs e) { _listMode = !_listMode; RefreshTide(); }
+    private void TideBack(object sender, RoutedEventArgs e) {
+        if (_manualWall!=null) TideList(sender,e);
+        else Vm.Run(() => Vm.NavigateSectionAsync("发现音乐"));
+    }
+    private void TideList(object sender, RoutedEventArgs e) { _manualWall=null; _listMode = !_listMode; RefreshTide(); }
     private void ToggleTide(object sender, RoutedEventArgs e)
     {
         _paused = !_paused;
@@ -73,7 +96,7 @@ public partial class MainWindow
     private void TidePage(object sender, RoutedEventArgs e) => Slide(((string)((Button)sender).Tag=="1"?1:-1)*Sea.ActualWidth*.76);
     private void Slide(double distance)
     {
-        _remaining = Math.Clamp(_remaining + distance,-2*Sea.ActualWidth,2*Sea.ActualWidth);
+        _remaining = Math.Clamp(_remaining + distance,-2*ActiveCanvas.ActualWidth,2*ActiveCanvas.ActualWidth);
         _velocity = 0;
         _resume = Environment.TickCount64 + 1400;
     }
@@ -82,7 +105,7 @@ public partial class MainWindow
         e.Handled=true;
         Slide(-e.Delta * 1.35);
     }
-    private void SeaDown(object sender, MouseButtonEventArgs e) => BeginPan(e.GetPosition(Sea).X);
+    private void SeaDown(object sender, MouseButtonEventArgs e) => BeginPan(RemoteMode ? e.GetPosition(StageWall).Y : e.GetPosition(Sea).X);
     internal void BeginPan(double x)
     {
         _pressed=true; _dragging=false;
@@ -95,7 +118,7 @@ public partial class MainWindow
     {
         if (!_pressed) return;
         if (e.LeftButton != MouseButtonState.Pressed) { EndPan(); return; }
-        PanTo(e.GetPosition(Sea).X, true);
+        PanTo(RemoteMode ? e.GetPosition(StageWall).Y : e.GetPosition(Sea).X, true);
         if (_dragging) e.Handled=true;
     }
     internal void PanTo(double x, bool capture)
@@ -104,8 +127,8 @@ public partial class MainWindow
         if (!_dragging)
         {
             _dragging=true;
-            if (capture) Mouse.Capture(Sea);
-            Sea.Cursor=System.Windows.Input.Cursors.ScrollWE;
+            if (capture) Mouse.Capture(ActiveCanvas);
+            ActiveCanvas.Cursor=RemoteMode ? System.Windows.Input.Cursors.ScrollNS : System.Windows.Input.Cursors.ScrollWE;
         }
         long now=Environment.TickCount64;
         double dt=Math.Max(8,now-_sample);
@@ -125,8 +148,8 @@ public partial class MainWindow
         if (!_dragging || Environment.TickCount64-_sample>90 || _paused) _velocity=0;
         _pressed=_dragging=false;
         _resume=Environment.TickCount64+1150;
-        Sea.ClearValue(CursorProperty);
-        if (Sea.IsMouseCaptured) Sea.ReleaseMouseCapture();
+        ActiveCanvas.ClearValue(CursorProperty);
+        if (ActiveCanvas.IsMouseCaptured) ActiveCanvas.ReleaseMouseCapture();
     }
     private void Drift(object? sender, EventArgs e)
     {
@@ -135,7 +158,7 @@ public partial class MainWindow
         double dt = Math.Clamp((now-_previousFrame).TotalSeconds,0,.05);
         _previousFrame=now;
         if (_pressed && Mouse.LeftButton != MouseButtonState.Pressed) EndPan();
-        if (_pressed || !Sea.IsVisible || WindowState==WindowState.Minimized || dt<=0) return;
+        if (_pressed || !ActiveCanvas.IsVisible || WindowState==WindowState.Minimized || dt<=0) return;
         double delta=0;
         if (Math.Abs(_remaining)>.2)
         {
@@ -162,11 +185,12 @@ public partial class MainWindow
     {
         _layoutDelay.Stop();
         ClearSea();
-        if (!Sea.IsVisible || Sea.ActualWidth<80 || Sea.ActualHeight<80 || Vm.Results.Count==0) return;
-        _stride = Sea.ActualHeight;
-        _perPanel=Vm.Results.Count>=8 && _stride>=440 ? 8 : Vm.Results.Count>=6 ? 6 : Vm.Results.Count>=4 ? 4 : 1;
+        if (!ActiveCanvas.IsVisible || ActiveCanvas.ActualWidth<80 || ActiveCanvas.ActualHeight<80 || TideTracks.Count==0) return;
+        _wallGeneration++;
+        _stride = RemoteMode ? StageWall.ActualWidth*1.5 : Sea.ActualHeight;
+        _perPanel=RemoteMode ? 3 : TideTracks.Count>=8 && _stride>=440 ? 8 : TideTracks.Count>=6 ? 6 : TideTracks.Count>=4 ? 4 : 1;
         _pan = _offset * _stride / _perPanel;
-        TideCount.Text=$"{Vm.Results.Count} 首    ·    拖动浏览，单击播放";
+        TideCount.Text=$"{TideTracks.Count} 首    ·    拖动浏览，单击播放";
         TidePause.Content=_paused ? "继续流动" : "暂停流动";
         PlacePanels();
         CompositionTarget.Rendering+=Drift;
@@ -183,9 +207,9 @@ public partial class MainWindow
 
     private void PlacePanels()
     {
-        int total=Vm.Results.Count;
+        int total=TideTracks.Count;
         if (total==0 || _stride<=0) return;
-        int first=(int)Math.Floor(_pan/_stride-.24), last=(int)Math.Floor((_pan+Sea.ActualWidth)/_stride+.24);
+        int first=(int)Math.Floor(_pan/_stride-.24), last=(int)Math.Floor((_pan+(RemoteMode ? StageWall.ActualHeight : Sea.ActualWidth))/_stride+.24);
         if (first!=_firstPanel || last!=_lastPanel)
         {
             _firstPanel=first; _lastPanel=last;
@@ -193,8 +217,8 @@ public partial class MainWindow
             {
                 var item=_panels[old];
                 item.Lifetime.Cancel(); item.Lifetime.Dispose();
-                Sea.Children.Remove(item.Surface);
-                SeaMist.Children.Remove(item.Diffuse);
+                ActiveCanvas.Children.Remove(item.Surface);
+                ActiveMist.Children.Remove(item.Diffuse);
                 _panels.Remove(old);
             }
             for(int i=first;i<=last;i++)
@@ -210,29 +234,34 @@ public partial class MainWindow
                     CacheMode = new BitmapCache(.5),
                     Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 15 }
                 };
-                SeaMist.Children.Add(diffuse);
+                ActiveMist.Children.Add(diffuse);
                 _panels.Add(i,(panel,diffuse,lifetime));
-                Sea.Children.Add(panel);
-                var cells=_perPanel switch { 8=>Mosaic,6=>Compact,4=>Four,_=>Single };
-                int units=_perPanel switch { 8=>5,6=>3,4=>2,_=>1 };
+                ActiveCanvas.Children.Add(panel);
+                var cells=_perPanel switch { 3=>Triptych,8=>Mosaic,6=>Compact,4=>Four,_=>Single };
+                int units=_perPanel switch { 3=>3,8=>5,6=>3,4=>2,_=>1 };
                 for(int j=0;j<cells.Length;j++)
                 {
                     var (x,y,d)=cells[j];
-                    if ((i & 1)!=0) y=units-y-d;
-                    if ((i & 2)!=0) x=units-x-d;
+                    if (!RemoteMode && (i & 1)!=0) y=units-y-d;
+                    if ((i & (RemoteMode ? 1 : 2))!=0) x=(RemoteMode ? 2 : units)-x-d;
                     int index=((i*_perPanel+j)%total+total)%total;
                     var haze = new Border { Width=_stride*d/units, Height=_stride*d/units };
                     Canvas.SetLeft(haze,_stride*x/units);
                     Canvas.SetTop(haze,_stride*y/units);
                     diffuse.Children.Add(haze);
-                    var tile=TideTile(Vm.Results[index],_stride*d/units,haze,lifetime.Token);
+                    var tile=TideTile(TideTracks[index],_stride*d/units,haze,lifetime.Token);
                     Canvas.SetLeft(tile,_stride*x/units);
                     Canvas.SetTop(tile,_stride*y/units);
                     panel.Children.Add(tile);
                 }
             }
         }
-        foreach(var pair in _panels) ((TranslateTransform)pair.Value.Surface.RenderTransform).X=pair.Key*_stride-_pan;
+        foreach(var pair in _panels)
+        {
+            var transform=(TranslateTransform)pair.Value.Surface.RenderTransform;
+            if (RemoteMode) transform.Y=pair.Key*_stride-_pan;
+            else transform.X=pair.Key*_stride-_pan;
+        }
         _offset=_pan*_perPanel/_stride;
     }
 
@@ -259,8 +288,14 @@ public partial class MainWindow
         System.Windows.Automation.AutomationProperties.SetName(button, "播放 " + title);
         var layers = new Grid { Width=size, Height=size, IsHitTestVisible=false };
         button.Content=layers;
-        var art = new Border { OpacityMask=Feather(size,false), Opacity=.94 };
+        var art = new Border { Background=(Brush)FindResource("SelectedBrush"), OpacityMask=Feather(size,false), Opacity=.94 };
         haze.SetBinding(Border.BackgroundProperty, new Binding("Background") { Source=art });
+        if (RemoteMode)
+        {
+            var note=new CenteredGlyph { Text="♪", FontSize=32, Foreground=(Brush)FindResource("MutedBrush"), HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center };
+            layers.Children.Add(note);
+            art.Background=Brushes.Transparent;
+        }
         layers.Children.Add(new Border { Child=art, OpacityMask=Feather(size,true) });
         var caption = new StackPanel { VerticalAlignment=VerticalAlignment.Bottom, Margin=new Thickness(14,0,14,14) };
         var name = WallLabel(song.Title, Math.Clamp(size*.069,11,17));
@@ -279,7 +314,7 @@ public partial class MainWindow
         shade.GradientStops.Add(new(Color.FromArgb(182,8,18,36),.74));
         shade.GradientStops.Add(new(Color.FromArgb(0,8,18,36),1));
         var info = new Border { Child=caption, Background=shade, OpacityMask=Feather(size,false), Height=Math.Min(96,size*.58),
-            VerticalAlignment=VerticalAlignment.Bottom, Opacity=size>=166 ? 1 : 0 };
+            VerticalAlignment=VerticalAlignment.Bottom, Opacity=!RemoteMode && size>=166 ? 1 : 0 };
         layers.Children.Add(info);
         var play = new Border { CornerRadius=new(20), Width=38, Height=38,
             Background=new SolidColorBrush(Color.FromArgb(206,255,255,255)),
@@ -290,14 +325,26 @@ public partial class MainWindow
         {
             bool on = (button.IsMouseOver && !_dragging) || button.IsKeyboardFocused;
             play.Opacity=on ? 1 : 0;
-            info.Opacity=on || size>=166 ? 1 : 0;
+            info.Opacity=on || !RemoteMode && size>=166 ? 1 : 0;
             art.Opacity=on ? 1 : .94;
         }
         button.MouseEnter += (_,_) => FocusArt();
         button.MouseLeave += (_,_) => FocusArt();
         button.IsKeyboardFocusedChanged += (_,_) => FocusArt();
-        button.Click += (_,_) => { if (!_dragging) Vm.Run(() => Vm.PlayFromListAsync(song,Vm.Results)); };
-        _ = LoadWallArtAsync(art,song.CoverArt,ct,size>195 ? 560 : size>105 ? 384 : 192);
+        button.Click += (_,_) => { if (!_dragging) Vm.Run(() => RemoteMode ? PlayWallSongAsync(song) : Vm.PlayFromListAsync(song,TideTracks)); };
+        if (song.IsLocal) _=LoadLocalArtAsync(art,song,ct);
+        else _ = LoadWallArtAsync(art,song.CoverArt,ct,size>195 ? 560 : size>105 ? 384 : 192);
         return button;
+    }
+
+    private static async Task LoadLocalArtAsync(Border frame,Track song,CancellationToken ct)
+    {
+        try
+        {
+            var cover=await Task.Run(()=>CoverCacheService.Load(RemoteControlService.LocalCoverPath(song),420),ct);
+            if (!ct.IsCancellationRequested && cover!=null) frame.Background=new ImageBrush(cover) { Stretch=Stretch.UniformToFill };
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Store.Log("WARNING","专辑墙封面 "+ex.GetType().Name); }
     }
 }

@@ -8,6 +8,7 @@ public sealed partial class PlayerViewModel
     public async Task SetMobileOutputAsync(bool phone)
     {
         if (MobileOutput == phone) return;
+        StopProbe();
         bool playing = MobileOutput ? MobilePlaying : !Player.IsIdle && !Player.IsPaused;
         double position = Position; CancelPrepared();
         if (phone)

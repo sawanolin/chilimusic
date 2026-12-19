@@ -100,6 +100,18 @@ public partial class MainWindow
         };
         PreviewKeyDown += (_, e) =>
         {
+            if (e.Key == Key.P && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+            {
+                if (!e.IsRepeat) SetStageActive(!StageActive);
+                e.Handled = true; return;
+            }
+            if (StageActive)
+            {
+                if (e.Key==Key.Escape || (e.SystemKey==Key.Left && Keyboard.Modifiers==ModifierKeys.Alt))
+                { SetStageActive(false); e.Handled=true; return; }
+                if (e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control) SetStageActive(false);
+                else return;
+            }
             if (_drawerOpen && e.Key == Key.Escape) { SetQueueOpen(false); e.Handled = true; return; }
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
             if (Keyboard.Modifiers != ModifierKeys.Alt || key is not (Key.Left or Key.Right)) return;

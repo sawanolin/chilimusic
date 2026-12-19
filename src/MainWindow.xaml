@@ -213,6 +213,7 @@
      <Border x:Name="QualityBadge" Background="{DynamicResource PrismInput}" CornerRadius="10" Height="19" MinWidth="60" Padding="7,0" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="{Binding AudioInfo}"><TextBlock Text="{Binding QualityTag}" Foreground="{DynamicResource TextBrush}" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Stretch" TextAlignment="Center"/></Border>
      <DockPanel Grid.Row="1"><Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE9E9;" Width="28" Height="24" FontSize="15" Click="ListeningClick" ToolTip="听音空间 · 调音" AutomationProperties.Name="调音"/><Button Content="&#xE767;" Style="{StaticResource IconButton}" Width="26" Height="24" Command="{Binding MuteCommand}" ToolTip="{Binding MuteText}"/><Slider Value="{Binding Volume,Mode=TwoWay}" Minimum="0" Maximum="100" VerticalAlignment="Center" Margin="6,0,0,0" PreviewMouseWheel="VolumeWheel"/></DockPanel>
      <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button x:Name="StageSwitch" Content="专辑墙" ToolTip="专辑墙播放 · Ctrl+Shift+P" AutomationProperties.Name="专辑墙播放" Click="EnterStage" FontSize="11" Padding="5,0" Height="22" Margin="0" Background="Transparent" BorderThickness="0"/>
       <Button x:Name="QueueToggle" Click="ToggleQueueClick" ToolTip="展开播放队列" Padding="5,0" Margin="0" Height="22" BorderThickness="0" Background="Transparent">
        <StackPanel Orientation="Horizontal"><local:CenteredGlyph Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center"/><TextBlock Text="{Binding Queue.Count}" FontSize="11" Margin="5,0,0,0" VerticalAlignment="Center"/></StackPanel>
       </Button><Button Content="&#xE946;" Style="{StaticResource IconButton}" Width="24" Height="24" Margin="2,0" FontSize="13" Click="InfoClick" ToolTip="音频信息"/><Button Content="&#xE73F;" Style="{StaticResource IconButton}" Width="24" Height="24" Margin="2,0" FontSize="13" Click="MiniClick" ToolTip="收起"/></StackPanel>
@@ -222,14 +223,18 @@
  </Grid>
  <Grid x:Name="Stage" Visibility="Collapsed" ClipToBounds="True">
   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
-  <local:CoverAtmosphere x:Name="StageBase" Grid.ColumnSpan="2" FullWindow="True" Artwork="{Binding Cover}"/>
+  <local:CoverAtmosphere x:Name="StageBase" IsStage="True" Grid.ColumnSpan="2" FullWindow="True" Artwork="{Binding Cover}"/>
   <Grid ClipToBounds="True" UseLayoutRounding="False">
-   <Grid.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Offset="0" Color="#FCFFFFFF"/><GradientStop Offset=".76" Color="#FFFFFFFF"/><GradientStop Offset="1" Color="#00FFFFFF"/></LinearGradientBrush></Grid.OpacityMask>
+   <Grid.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+    <GradientStop Offset=".63" Color="White"/><GradientStop Offset=".70" Color="#ECFFFFFF"/>
+    <GradientStop Offset=".77" Color="#ADFFFFFF"/><GradientStop Offset=".86" Color="#50FFFFFF"/>
+    <GradientStop Offset=".94" Color="#10FFFFFF"/><GradientStop Offset="1" Color="#00FFFFFF"/>
+   </LinearGradientBrush></Grid.OpacityMask>
    <Canvas x:Name="StageMist" Opacity=".9" IsHitTestVisible="False"/>
    <Canvas x:Name="StageWall" Background="Transparent" SizeChanged="StageSize" PreviewMouseWheel="TideWheel" PreviewMouseLeftButtonDown="SeaDown" PreviewMouseMove="SeaMove" PreviewMouseLeftButtonUp="SeaUp" shell:WindowChrome.IsHitTestVisibleInChrome="True">
     <Canvas.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Offset="0" Color="#00FFFFFF"/><GradientStop Offset=".09" Color="White"/><GradientStop Offset=".91" Color="White"/><GradientStop Offset="1" Color="#00FFFFFF"/></LinearGradientBrush></Canvas.OpacityMask>
    </Canvas>
-   <TextBlock x:Name="StageEmpty" Text="在手机曲库里选择一首歌" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+   <Button x:Name="StageEmpty" Content="从曲库选歌" HorizontalAlignment="Center" VerticalAlignment="Center" Click="LeaveStage" Padding="18,0" Height="36"/>
   </Grid>
   <Grid Grid.Column="1">
    <Grid.RowDefinitions><RowDefinition Height="54"/><RowDefinition Height="*"/><RowDefinition Height="76"/><RowDefinition Height="96"/><RowDefinition Height="88"/></Grid.RowDefinitions>
@@ -240,30 +245,43 @@
      <Button Content="&#xE922;" Click="MaximizeClick" Style="{StaticResource WindowControlButton}" ToolTip="最大化 / 还原"/>
      <Button Content="&#xE8BB;" Click="CloseClick" Style="{StaticResource WindowControlButton}" ToolTip="关闭"/>
     </StackPanel>
-    <TextBlock Text="远程播放" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" FontSize="14"/>
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+     <TextBlock x:Name="StageHeading" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="14"/>
+     <Button Content="唱片歌词" Click="StageToLyrics" ToolTip="切换到唱片与歌词" FontSize="13" Foreground="{DynamicResource TextBrush}" Opacity=".81" Background="Transparent" BorderThickness="0" Height="34" Padding="14,0" Margin="8,0,0,0"/>
+    </StackPanel>
    </DockPanel>
    <Viewbox Grid.Row="1" Margin="0,2,0,0" MaxWidth="650" MaxHeight="650" Stretch="Uniform">
-    <Grid Width="480" Height="480">
-     <Ellipse Opacity=".45" Margin="38"><Ellipse.Fill><ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill"/></Ellipse.Fill><Ellipse.Effect><BlurEffect Radius="70"/></Ellipse.Effect></Ellipse>
-     <Ellipse Margin="32" Fill="{DynamicResource SelectedBrush}" Opacity=".44"/>
-     <local:CenteredGlyph Text="&#xE8D6;" FontSize="66" FontFamily="Segoe MDL2 Assets" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
-     <Grid RenderTransformOrigin=".5,.5">
-      <Grid.RenderTransform><RotateTransform x:Name="RecordSpin"/></Grid.RenderTransform>
-      <Ellipse Margin="23" Opacity=".79"><Ellipse.Fill><ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill"/></Ellipse.Fill><Ellipse.Effect><BlurEffect Radius="36"/></Ellipse.Effect></Ellipse>
-      <Ellipse Margin="28">
-       <Ellipse.Fill><ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill"/></Ellipse.Fill>
-       <Ellipse.OpacityMask><RadialGradientBrush><GradientStop Color="White" Offset="0"/><GradientStop Color="White" Offset=".79"/><GradientStop Color="#E8FFFFFF" Offset=".9"/><GradientStop Color="#00FFFFFF" Offset="1"/></RadialGradientBrush></Ellipse.OpacityMask>
-      </Ellipse>
+    <Grid x:Name="StageArtwork" Width="480" Height="480" IsHitTestVisible="False">
+     <Grid>
+      <Grid.Style>
+       <Style TargetType="Grid">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Cover}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </Grid.Style>
+      <Border Background="{DynamicResource SelectedBrush}" Opacity=".44"/>
+      <local:CenteredGlyph Text="&#xE8D6;" FontSize="66" FontFamily="Segoe MDL2 Assets" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" Opacity=".81"/>
      </Grid>
-     <Ellipse Margin="29" StrokeThickness="1.4"><Ellipse.Stroke><LinearGradientBrush StartPoint=".1,.1" EndPoint=".7,.92"><GradientStop Color="#ADFFFFFF"/><GradientStop Color="#00FFFFFF" Offset=".52"/><GradientStop Color="#63FFFFFF" Offset="1"/></LinearGradientBrush></Ellipse.Stroke></Ellipse>
+     <Grid ClipToBounds="True">
+      <Grid RenderTransformOrigin=".5,.5" CacheMode="BitmapCache">
+       <Grid.RenderTransform><RotateTransform x:Name="RecordSpin"/></Grid.RenderTransform>
+       <Image Source="{Binding Cover}" Stretch="UniformToFill">
+        <Image.Effect><BlurEffect Radius="38" KernelType="Gaussian"/></Image.Effect>
+       </Image>
+       <Image x:Name="RecordDetail" Source="{Binding Cover}" Stretch="UniformToFill" Margin="24"/>
+      </Grid>
+     </Grid>
+     <Border x:Name="RecordLight"/>
     </Grid>
    </Viewbox>
    <StackPanel Grid.Row="2" Margin="36,0" VerticalAlignment="Center">
     <TextBlock Text="{Binding Title}" TextAlignment="Center" FontWeight="SemiBold" FontSize="25" TextTrimming="CharacterEllipsis"/>
-    <TextBlock Text="{Binding Artist}" TextAlignment="Center" FontSize="14" Margin="0,5,0,0" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Text="{Binding Artist}" TextAlignment="Center" FontSize="14" Margin="0,5,0,0" Foreground="{DynamicResource TextBrush}" Opacity=".81" TextTrimming="CharacterEllipsis"/>
    </StackPanel>
    <Grid x:Name="StageLyrics" Grid.Row="3" Margin="35,0" ClipToBounds="True">
-    <Grid.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00FFFFFF"/><GradientStop Color="White" Offset=".22"/><GradientStop Color="White" Offset=".78"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Grid.OpacityMask>
+    <Grid.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00FFFFFF"/><GradientStop Color="White" Offset=".13"/><GradientStop Color="White" Offset=".87"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Grid.OpacityMask>
    </Grid>
    <Grid Grid.Row="4" Margin="50,0,50,14" MaxWidth="480">
     <local:PlayerBar VerticalAlignment="Center" ShowUtilities="False"/>

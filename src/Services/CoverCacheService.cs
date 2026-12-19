@@ -40,6 +40,34 @@ public sealed class CoverCacheService(NavidromeApiClient api)
         if (image != null) lock (_decoded) { if (generation == _decodeGeneration) { if (_decoded.Count >= 64) _decoded.Remove(_decoded.Keys.First()); _decoded[key] = image; } }
         return image;
     }
+    internal async Task<BitmapImage?> LocalThumbnailAsync(Track track, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                string? path = RemoteControlService.LocalCoverPath(track);
+                if (path == null) return null;
+                string key = "local:" + path + ":" + File.GetLastWriteTimeUtc(path).Ticks;
+                int generation;
+                lock (_decoded)
+                {
+                    if (_decoded.TryGetValue(key, out var cached)) return cached;
+                    generation = _decodeGeneration;
+                }
+                var image = Load(path, 420);
+                if (image != null && !ct.IsCancellationRequested) lock (_decoded)
+                {
+                    if (generation != _decodeGeneration) return image;
+                    if (_decoded.Count >= 64) _decoded.Remove(_decoded.Keys.First());
+                    _decoded[key] = image;
+                }
+                return image;
+            }, ct).ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
+    }
     public void ClearDecoded() { lock (_decoded) { _decodeGeneration++; _decoded.Clear(); } }
     public static BitmapImage? Decode(byte[] bytes, int width = 480)
     {

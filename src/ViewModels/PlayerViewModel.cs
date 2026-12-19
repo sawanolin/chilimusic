@@ -183,7 +183,12 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         try
         {
             var path = track.IsLocal ? track.EmbeddedCoverPath ?? new[] { "cover.jpg", "folder.jpg", "cover.png", "folder.png" }.Select(name => Path.Combine(Path.GetDirectoryName(track.LocalPath!)!, name)).FirstOrDefault(File.Exists) : await Covers.GetPathAsync(track.CoverArt, Settings.CoverCacheMb, ct);
-            var image = await Task.Run(() => CoverCacheService.Load(path), ct);
+            var image = await Task.Run(() =>
+            {
+                var decoded = CoverCacheService.Load(path);
+                if (decoded != null && !ct.IsCancellationRequested) CoverPalette.Sample(decoded);
+                return decoded;
+            }, ct);
             if (generation != _generation || ct.IsCancellationRequested) return; _coverPath = path; Cover = image;
             if (Media != null) await Media.UpdateAsync(track, path);
         }

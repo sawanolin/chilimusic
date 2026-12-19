@@ -57,6 +57,16 @@ body:before {
       color-mix(in srgb, var(--selected) 50%, transparent)
     );
 }
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--grain, none);
+  background-size: 96px;
+  opacity: .014;
+  pointer-events: none;
+}
 button,
 input,
 select {
@@ -622,6 +632,31 @@ footer {
 }
 .stage-mode {
   overflow: hidden;
+  background-color: var(--wall-base, var(--bg));
+}
+.stage-mode::before,
+.stage-mode .shell::before,
+.stage-mode .shell::after {
+  content: "";
+  position: fixed;
+  z-index: -2;
+  inset: 0;
+  pointer-events: none;
+  background: var(--wall-top, var(--bg));
+  mask-image: radial-gradient(ellipse 120% 90% at 52% 14%, #000, transparent);
+}
+.stage-mode .shell::before {
+  background: var(--wall-low, var(--bg));
+  mask-image: radial-gradient(ellipse 110% 65% at 5% 100%, #000, transparent);
+}
+.stage-mode .shell::after {
+  background: var(--wall-light, var(--bg));
+  mask-image: radial-gradient(ellipse 95% 63% at 94% 58%, #000, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stage-mode, .stage-mode::before, .stage-mode .shell::before, .stage-mode .shell::after {
+    transition: background-color .82s ease-in-out;
+  }
 }
 #wall {
   height: 100vh;
@@ -631,18 +666,17 @@ footer {
   overflow: hidden;
 }
 #mosaic {
+  overscroll-behavior: contain;
+  -webkit-touch-callout: none;
   position: relative;
   overflow: hidden;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  mask-image: linear-gradient(transparent, #000 9%, #000 88%, transparent);
-  -webkit-mask-image: linear-gradient(
-    transparent,
-    #000 9%,
-    #000 88%,
-    transparent
-  );
+  --wall-fade: linear-gradient(transparent, #0002 2%, #000d 8%, #000 12%,
+    #000 83%, #000e 87%, #0005 95%, #0001 98%, transparent);
+  -webkit-mask-image: var(--wall-fade);
+  mask-image: var(--wall-fade);
 }
 #strip {
   position: absolute;
@@ -658,7 +692,6 @@ footer {
   padding: 0;
   min-height: 0;
   touch-action: none;
-  box-shadow: inset 0 0 0 1px var(--shade);
   background: transparent;
   color: var(--accent-text);
 }

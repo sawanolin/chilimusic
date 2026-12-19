@@ -138,13 +138,132 @@ internal static class RemoteVerification
                 Check(Math.Abs(main.RecordSpin.Angle-paused)<.05,"rotation paused");
                 Check(UiVerification.FindAll<TextBlock>(main.StageLyrics).Count(t=>t.Text.Length>0)==2,"lyric pair");
                 vm.Cover=AppearanceVerification.Artwork(0,"暮色");
-                Check(main.RemoteMode,"automatic remote stage"); await Command(new {action="wall-open"}); await Task.Delay(500);
+                Check(main.StageActive,"automatic remote stage"); await Command(new {action="wall-open"}); await Task.Delay(500);
                 var mirror=(await Command(new {action="wall-pause"})).GetProperty("wall");
+                if (!SystemParameters.HighContrast)
+                    Check(mirror.GetProperty("tones").GetArrayLength()==4,"wall colours shared with phone");
                 int generation=mirror.GetProperty("generation").GetInt32();
                 await Command(new {action="wall-pan",value=1.375,generation});
                 Check(Math.Abs(main.WallPosition/(main.StageWall.ActualWidth*1.5)-1.375)<.001,"remote drag");
                 using(var slice=await Send("/api/wall?panel=1")) Check(slice.IsSuccessStatusCode && !(await slice.Content.ReadAsStringAsync()).Contains(wave),"wall slice");
                 Record("wall","PASS"); await Task.Delay(500); Capture(main,"wall");
+                if (Environment.GetCommandLineArgs().Contains("--qa-stage"))
+                {
+                    Theme.Apply("sonora_dark"); await Task.Delay(350); Capture(main,"wall-dark");
+                    vm.Cover=AppearanceVerification.Artwork(4,"远山");
+                    await Task.Delay(1100); Capture(main,"wall-warm");
+                    // Isolate the cover from the background and check its opacity towards the edge.
+                    Capture(main.StageArtwork,"artwork");
+                    using var pixels=new System.Drawing.Bitmap(Path.Combine(Store.Root,"artwork.png"));
+                    int cx=pixels.Width/2, cy=pixels.Height/2;
+                    foreach (var (dx,dy) in new[]{(1,0),(-1,0),(0,1),(0,-1)})
+                    {
+                        int Alpha(int r)=>pixels.GetPixel(cx+dx*r,cy+dy*r).A;
+                        int radius=Math.Min(cx,cy)-1;
+                        Check(Alpha(0)>245 && Alpha(radius)<4,"cover fades to transparent");
+                        Check(Alpha(radius*4/5) is >75 and <180,"cover feather width");
+                        for(int r=radius/2;r<radius;r++)
+                            Check(Math.Abs(Alpha(r)-Alpha(r+1))<=6,"no sharp edge in cover fade");
+                    }
+                    Record("coverFade","PASS");
+                    app.Remote.ResetPairing();
+                    Check(!main.StageActive, "pairing stop restores library");
+                    long queueCount=vm.Queue.Count;
+                    var song=vm.Current;
+                    var position=vm.Position;
+                    main.Width=940; main.Height=640;
+                    Theme.Apply("sonora_light");
+                    await Task.Delay(260); Capture(main,"library");
+                    main.StageSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(main.StageActive && !main.StageFromPhone,"local wall entry");
+                    app.Remote.Stop();
+                    Check(main.StageActive && !app.Remote.Running, "local wall independent of remote");
+                    var images=Directory.GetFiles(Store.Root,"reference-*.img").Order().ToArray();
+                    if (Environment.GetCommandLineArgs().Contains("--qa-wall-cost") && images.Length>0)
+                    {
+                        var covers=images.Select(file=>CoverCacheService.Load(file)!).ToArray();
+                        main.Width=1200; main.Height=800;
+                        vm.Cover=covers[^1];
+                        await Task.Delay(1450);
+                        using var proc=System.Diagnostics.Process.GetCurrentProcess();
+                        async Task Measure(string key, Func<Task> action)
+                        {
+                            var cpu=proc.TotalProcessorTime;
+                            long allocated=GC.GetTotalAllocatedBytes(true);
+                            var timer=System.Diagnostics.Stopwatch.StartNew();
+                            await action();
+                            timer.Stop();
+                            Record(key,new { ms=timer.ElapsedMilliseconds, cpuMs=(int)(proc.TotalProcessorTime-cpu).TotalMilliseconds,
+                                allocatedKB=(GC.GetTotalAllocatedBytes(true)-allocated)/1024 });
+                        }
+                        if (SystemParameters.ClientAreaAnimation) main.PauseAlbumWall();
+                        await Measure("idle",()=>Task.Delay(2300));
+                        await vm.ToggleAsync();
+                        await Task.Delay(300);
+                        await Measure("rotation",()=>Task.Delay(2300));
+                        vm.PausePlayback();
+                        if (SystemParameters.ClientAreaAnimation) main.PauseAlbumWall();
+                        await Measure("drift",()=>Task.Delay(2300));
+                        if (SystemParameters.ClientAreaAnimation) main.PauseAlbumWall();
+                        await Measure("covers",async () =>
+                        {
+                            foreach(var cover in covers)
+                            {
+                                vm.Cover=cover;
+                                await main.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                                await Task.Delay(85);
+                            }
+                        });
+                        await Task.Delay(1200);
+                        Record("performance","PASS");
+                        app.Exit(); return;
+                    }
+                    if (images.Length>0) vm.Cover=CoverCacheService.Load(images[0]);
+                    await Task.Delay(1100); Capture(main,"local-compact");
+                    main.SetStageActive(false);
+                    app.ShowImmersive();
+                    var lyricsWindow=Application.Current.Windows.OfType<ImmersiveWindow>().Single();
+                    await Task.Delay(600); Capture(lyricsWindow,"lyrics-light");
+                    Theme.Apply("sonora_dark");
+                    await Task.Delay(350); Capture(lyricsWindow,"lyrics-dark");
+                    lyricsWindow.StageSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(main.StageActive && !main.StageFromPhone && main.IsVisible,"lyrics to wall");
+                    Check(vm.Queue.Count==queueCount && vm.Current==song && vm.Player.IsPaused && Math.Abs(vm.Position-position)<.1, "view switch preserves playback");
+                    main.Width=1200; main.Height=800;
+                    for(int i=0;i<images.Length;i++)
+                    {
+                        Theme.Apply(i%2==0 ? "sonora_dark" : "sonora_light");
+                        vm.Cover=CoverCacheService.Load(images[i]);
+                        await Task.Delay(1100); Capture(main,"sample-"+i);
+                    }
+                    if (!SystemParameters.HighContrast)
+                    {
+                        Theme.Apply("sonora_light");
+                        vm.Cover=AppearanceVerification.Artwork(0,"海");
+                        await Task.Delay(1250);
+                        var first=main.StageBase.StageColors!;
+                        vm.Cover=null;
+                        await Task.Delay(75);
+                        Check(main.StageBase.StageColors!.SequenceEqual(first), "no default-colour flash while decoding");
+                        vm.Cover=AppearanceVerification.Artwork(4,"山");
+                        await Task.Delay(480);
+                        var second=main.StageBase.StageColors!;
+                        Check(!second.SequenceEqual(first), "cover-dependent wall tint");
+                        Capture(main,"transition");
+                        vm.Cover=AppearanceVerification.Artwork(1,"月");
+                        await Task.Delay(40);
+                        vm.Cover=AppearanceVerification.Artwork(0,"海");
+                        await Task.Delay(1400);
+                        Check(main.StageBase.StageColors!.SequenceEqual(first), "latest artwork wins");
+                        var gray=StagePalette.Create(default,Colors.Red,true);
+                        Check(gray.Top.R==gray.Top.B && gray.Top.G==gray.Top.R,"neutral monochrome artwork");
+                        Record("wallTints","PASS");
+                    }
+                    vm.Cover=null;
+                    await Task.Delay(1450); Capture(main,"empty-art");
+                    main.SetStageActive(false); Check(main.LibraryShell.IsVisible, "back to library");
+                    Record("localStage","PASS"); app.Exit(); return;
+                }
                 var sample = File.ReadAllBytes(Path.Combine(Store.Root,"reference.wav"));
                 for(int i=0;i<48000*5;i++)
                 {
@@ -155,7 +274,7 @@ internal static class RemoteVerification
                     BitConverter.TryWriteBytes(sample.AsSpan(index,2),value);
                 }
                 File.WriteAllBytes(Path.Combine(Store.Root,"asymmetric.wav"),sample);
-                app.Remote.ResetPairing(); Check(!main.RemoteMode,"restore library");
+                app.Remote.ResetPairing(); Check(!main.StageActive,"restore library");
                 Store.Write("remote-qa-access.json", new { Port = app.Remote.Port, Code = app.Remote.PairCode });
                 for(int i=0;i<600&&!File.Exists(Path.Combine(Store.Root,"done"));i++) await Task.Delay(500);
                 Record("complete","PASS");app.Exit(); return;

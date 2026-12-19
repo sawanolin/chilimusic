@@ -32,14 +32,18 @@ internal static class UiFactory
         var label = Text(hint, 12); label.Margin = new Thickness(11, 0, 8, 0); label.VerticalAlignment = VerticalAlignment.Center; label.IsHitTestVisible = false; label.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
         var style = new Style(typeof(TextBlock)); style.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed)); var empty = new DataTrigger { Binding = new Binding("Text") { Source = input }, Value = "" }; empty.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible)); style.Triggers.Add(empty); label.Style = style; field.Children.Add(label); return field;
     }
-    public static Grid ListWithEmptyState(ListBox list, string title, string description, Binding? headingBinding = null)
+    public static Grid ListWithEmptyState(ListBox list, string title, string description, Binding? headingBinding = null, bool showSurface = true)
     {
         var grid = new Grid();
         list.Background = Brushes.Transparent;
         list.BorderThickness = new Thickness(0);
-        var panel = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(5), Child = list };
-        panel.SetResourceReference(Border.BackgroundProperty,"PrismPane");
-        grid.Children.Add(panel);
+        if (showSurface)
+        {
+            var panel = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(5), Child = list };
+            panel.SetResourceReference(Border.BackgroundProperty,"PrismPane");
+            grid.Children.Add(panel);
+        }
+        else grid.Children.Add(list);
         var empty = new StackPanel { Tag = "EmptyState", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12), IsHitTestVisible = false };
         var icon = Text(title.Contains("下载") || title.Contains("离线") ? "\uE896" :
             title.Contains("歌曲") ? "\uE8D6" : title.Contains("歌单") ? "\uE8F1" : "\uE8B7", 28); icon.FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"); icon.HorizontalAlignment = HorizontalAlignment.Center; icon.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); empty.Children.Add(icon);

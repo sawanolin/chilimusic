@@ -1,5 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
+let gestureRevision = 0;
 let token = sessionStorage.getItem("chili-token") || "",
   state = null,
   page = "player",
@@ -15,7 +16,7 @@ let queueRows = [],
   searchSequence = 0,
   listContext = "",
   albumReturn = null;
-let progressFrame = 0,
+let progressTimer = 0,
   positionSampleAt = 0;
 let coverKey = "",
   coverUrl = "",
@@ -39,10 +40,10 @@ function icon(name) {
   return svg;
 }
 function startProgress() {
-  if (progressFrame) return;
+  if (progressTimer) return;
   const frame = () => {
-    progressFrame = 0;
-    if (!state || (page !== "player" && page !== "wall")) return;
+    progressTimer = 0;
+    if (!state || document.hidden || (page !== "player" && page !== "wall")) return;
     if (!seeking) {
       const value =
         state.phoneOwner && state.output === "phone" && audio.readyState
@@ -54,16 +55,20 @@ function startProgress() {
                   ? Math.min((performance.now() - positionSampleAt) / 1000, 1.2)
                   : 0),
             );
-      $("seek").value = value;
-      $("wall-seek").value = value;
-      const time = clock(value);
-      if ($("position").textContent !== time) $("position").textContent = time;
+      if (page === "wall") $("wall-seek").value = value;
+      else {
+        $("seek").value = value;
+        const time = clock(value);
+        if ($("position").textContent !== time) $("position").textContent = time;
+      }
     }
-    if (state.playing) progressFrame = requestAnimationFrame(frame);
+    if (state.playing) progressTimer = setTimeout(frame, 100);
   };
-  progressFrame = requestAnimationFrame(frame);
+  progressTimer = setTimeout(frame, 0);
 }
 function setIcon(button, name) {
+  if (button.dataset.icon === name) return;
+  button.dataset.icon = name;
   button.replaceChildren(icon(name));
 }
 function clock(value) {
@@ -111,8 +116,8 @@ async function api(path, body, signal) {
 }
 function unpair() {
   resetExtras();
-  cancelAnimationFrame(progressFrame);
-  progressFrame = 0;
+  clearTimeout(progressTimer);
+  progressTimer = 0;
   token = "";
   sessionStorage.removeItem("chili-token");
   stopAudio();
@@ -135,7 +140,10 @@ async function poll() {
   if (!token || polling) return;
   polling = true;
   try {
+    const requestRevision = gestureRevision;
     const data = await api("/api/state");
+    if (requestRevision !== gestureRevision && data.wall?.generation === wallVersion)
+      data.wall.offset = pan * data.wall.cells;
     online = true;
     render(data);
     if (page === "queue" && queueRevision !== data.revision)
@@ -143,7 +151,8 @@ async function poll() {
   } catch (error) {
     online = false;
     if (token) {
-      cancelAnimationFrame(progressFrame);
+      clearTimeout(progressTimer);
+      progressTimer = 0;
       $("reconnect").hidden = false;
       $("connection").textContent = "连接中断 · 正在重连";
       if (page === "wall") $("wall-caption").textContent = "正在重连…";
@@ -996,6 +1005,7 @@ let wallData = null,
   pan = 0,
   drag = null,
   lastMove = 0,
+  followFrame = 0,
   queuedPan = null,
   sending = false,
   loading = false,
@@ -1011,6 +1021,7 @@ function resetExtras() {
   coverKey = "";
   loadCover("");
   cancelProbe();
+  stopFollowing();
   tuning = wallData = drag = queuedPan = null;
   wallVersion++;
   $("strip").replaceChildren();
@@ -1023,6 +1034,7 @@ function resetExtras() {
   switchPage("player");
 }
 function openExtras(tab) {
+  if(tab!=="wall") { stopFollowing(); drag=null; }
   document.body.classList.toggle("stage-mode", tab === "wall");
   if (tab === "wall" && state) {
     renderExtras(state);
@@ -1033,6 +1045,32 @@ function openExtras(tab) {
     loadTuning();
   }
 }
+// Dither at CSS pixel scale. Reuse this tiny static tile between tracks.
+function prepareGrain() {
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 96;
+  const ctx = tile.getContext("2d");
+  if (!ctx) return;
+  const pixels = ctx.createImageData(96, 96);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const tone = Math.random() * 256;
+    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = tone;
+    pixels.data[i + 3] = 255;
+  }
+  ctx.putImageData(pixels, 0, 0);
+  document.body.style.setProperty("--grain", "url(" + tile.toDataURL() + ")");
+}
+prepareGrain();
+
+let currentTones = "";
+function updateWallColors(tones) {
+  const key = tones?.join() || "";
+  if (key === currentTones) return;
+  currentTones = key;
+  ["base", "top", "light", "low"].forEach((name, i) => {
+    document.body.style.setProperty("--wall-" + name, tones?.[i] || "");
+  });
+}
 function renderExtras(data) {
   if (page === "wall") {
     $("wall-now").textContent = data.current
@@ -1042,6 +1080,7 @@ function renderExtras(data) {
     $("wall-seek").disabled = !data.current || !data.duration;
     if (!seeking) $("wall-seek").value = data.position;
     setIcon($("wall-toggle"), data.playing ? "pause" : "play");
+    updateWallColors(data.remote ? data.wall?.tones : null);
     syncWall(data.wall);
   }
   if (page === "tuning") {
@@ -1074,11 +1113,10 @@ const surface = $("mosaic"),
   strip = $("strip");
 function syncWall(w) {
   if (!w?.active) {
-    if (wallData) {
-      wallVersion++;
-      wallData = drag = queuedPan = null;
-      strip.replaceChildren();
-    }
+    stopFollowing();
+    wallVersion = 0;
+    wallData = drag = queuedPan = null;
+    strip.replaceChildren();
     $("wall-empty").hidden = false;
     $("wall-caption").textContent = state.remote ? "远程播放" : "专辑墙";
     $("wall-pause").hidden = state.remote;
@@ -1088,21 +1126,50 @@ function syncWall(w) {
   $("wall-pause").hidden = false;
   $("wall-pause").textContent = w.paused ? "继续流动" : "暂停流动";
   $("wall-caption").textContent = "远程播放   ·   " + w.count + " 首";
+  const position = w.offset / w.cells;
   if (w.generation !== wallVersion) {
+    stopFollowing();
     wallVersion = w.generation;
     wallData = drag = queuedPan = null;
+    strip.replaceChildren();
     lastMove = 0;
-  }
-  if (!drag && !sending && Date.now() - lastMove > 550) {
-    pan = w.offset / w.cells;
+    pan = position;
     drawWall();
+    return;
   }
+  if (drag || sending || queuedPan || Date.now() - lastMove < 550) return;
+  stopFollowing();
+  const start = pan, distance = position - start;
+  if (Math.abs(distance) < .001 || document.hidden || !wallData ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    pan = position;
+    drawWall();
+    return;
+  }
+  // Keep pan equal to the rendered position, including during automatic drift.
+  // A new touch can then take over without finishing a pending CSS transition.
+  const from = performance.now();
+  const duration = w.paused || Math.abs(distance) > .25 ? 160 : 1210;
+  function follow(now) {
+    const progress = Math.min(1, Math.max(0, (now - from) / duration));
+    pan = start + distance * progress;
+    drawWall();
+    followFrame = progress < 1 ? requestAnimationFrame(follow) : 0;
+  }
+  followFrame = requestAnimationFrame(follow);
+}
+function stopFollowing() {
+  cancelAnimationFrame(followFrame);
+  followFrame = 0;
 }
 async function loadPanels() {
   if (loading || page !== "wall") return;
   loading = true;
+  const requested = Math.floor(pan), generation = wallVersion;
+  let received = false;
   try {
-    let data = await api("/api/wall?panel=" + Math.floor(pan));
+    const data = await api("/api/wall?panel=" + requested);
+    received = true;
     if (data.position.generation !== wallVersion || page !== "wall") return;
     wallData = data;
     $("wall-empty").hidden = true;
@@ -1128,8 +1195,8 @@ async function loadPanels() {
         const caption = document.createElement("b");
         caption.textContent = t.title;
         tile.append(caption);
-        tile.onclick = () => {
-          if (Date.now() - lastMove > 200)
+        tile.onclick = (e) => {
+          if (!suppressTap || e.detail === 0)
             command("wall-play", { key: t.key, revision: state.revision });
         };
         strip.append(tile);
@@ -1156,13 +1223,13 @@ async function loadPanels() {
     if (page === "wall") toast(e.message);
   } finally {
     loading = false;
+    if (page === "wall" && wallVersion && (generation !== wallVersion ||
+        (received && requested !== Math.floor(pan)))) loadPanels();
   }
 }
 function drawWall() {
   if (!wallData || wallData.first + 2 !== Math.floor(pan)) loadPanels();
   if (wallData) {
-    strip.style.transition =
-      drag || Date.now() - lastMove < 700 ? "none" : "transform 1.25s linear";
     strip.style.transform =
       "translate3d(0," + (wallData.first - pan) * 100 + "%,0)";
   }
@@ -1185,32 +1252,44 @@ async function flushPan() {
     sending = false;
   }
 }
+let suppressTap = false;
 surface.onpointerdown = (e) => {
-  if (e.isPrimary && wallData && !e.target.closest(".wall-head")) {
-    drag = { id: e.pointerId, y: e.clientY, start: pan, moved: false };
-  }
+  if (!e.isPrimary || e.button !== 0 || !wallData || e.target.closest(".wall-head")) return;
+  stopFollowing();
+  suppressTap = false;
+  drag = { id:e.pointerId, y:e.clientY, start:pan, moved:false,
+    height:strip.getBoundingClientRect().height };
 };
-surface.onpointermove = (e) => {
-  if (drag?.id !== e.pointerId) return;
-  let delta = drag.y - e.clientY;
-  if (!drag.moved && Math.abs(delta) < 5) return;
-  drag.moved = true;
-  surface.setPointerCapture(e.pointerId);
-  pan = drag.start + delta / (surface.clientWidth * 1.5);
+function moveWall(e) {
+  if (drag?.id !== e.pointerId || !drag.height) return;
+  const delta = drag.y - e.clientY;
+  if (!drag.moved) {
+    if (Math.abs(delta) < 5 || e.type !== "pointermove") return;
+    drag.moved = suppressTap = true;
+    surface.setPointerCapture(e.pointerId);
+  }
+  pan = drag.start + delta / drag.height;
+  gestureRevision++;
   lastMove = Date.now();
   drawWall();
-  queuedPan = { action: "wall-pan", generation: wallVersion, value: pan };
+  queuedPan = { action:"wall-pan", generation:wallVersion, value:pan };
   flushPan();
+}
+surface.onpointermove = moveWall;
+function endWallGesture(e) {
+  if (drag?.id !== e.pointerId) return;
+  if (drag.moved) {
+    if (e.type === "pointerup") moveWall(e);
+    lastMove = Date.now();
+  }
+  drag = null;
+}
+surface.onpointerup = surface.onpointercancel = endWallGesture;
+surface.onlostpointercapture = (e) => {
+  // Touch implicitly captures the tile first. Its loss bubbles up when we
+  // capture the pointer on the persistent container during the first move.
+  if (e.target === surface) endWallGesture(e);
 };
-surface.onpointerup =
-  surface.onpointercancel =
-  surface.onlostpointercapture =
-    (e) => {
-      if (drag?.id === e.pointerId) {
-        if (drag.moved) lastMove = Date.now();
-        drag = null;
-      }
-    };
 surface.ondragstart = (e) => e.preventDefault();
 
 async function tune(operation, args = {}) {

@@ -153,7 +153,12 @@ public partial class App : Application
     }
     public void ShowMain(bool queue = false, bool search = false)
     {
-        _mini?.Hide(); bool created = _main == null; _main ??= new(Vm); _main.Show(); _main.WindowState = WindowState.Normal; _main.Activate(); if (created) Vm.Run(() => Vm.BrowseAsync(Vm.HasDiscovery ? "发现音乐" : Vm.Settings.LastSection is "所有歌曲" or "最近添加" or "专辑" or "歌手" or "歌单" or "本地音乐" or "离线音乐" or "本机历史" ? Vm.Settings.LastSection : Vm.IsLocalCatalog ? "本地音乐" : "最近添加")); if (queue || search) _main.SetRemoteMode(false); if (queue) _main.FocusQueue(); if (search) _main.FocusSearch();
+        _mini?.Hide(); bool created = _main == null; _main ??= new(Vm); _main.Show(); if (_main.WindowState == WindowState.Minimized) _main.WindowState = WindowState.Normal; _main.Activate(); if (created) Vm.Run(() => Vm.BrowseAsync(Vm.HasDiscovery ? "发现音乐" : Vm.Settings.LastSection is "所有歌曲" or "最近添加" or "专辑" or "歌手" or "歌单" or "本地音乐" or "离线音乐" or "本机历史" ? Vm.Settings.LastSection : Vm.IsLocalCatalog ? "本地音乐" : "最近添加")); if (queue || search) _main.SetStageActive(false); if (queue) _main.FocusQueue(); if (search) _main.FocusSearch();
+    }
+    internal void ShowStage()
+    {
+        ShowMain();
+        _main!.SetStageActive(true);
     }
     public void ShowSettings() { _mini?.Hide(); if (_settingsWindow != null) { _settingsWindow.Activate(); return; } _settingsWindow = new(Vm); _settingsWindow.Closed += (_, _) => _settingsWindow = null; _settingsWindow.Show(); }
     internal void RemotePlayback(bool enabled)
@@ -165,7 +170,9 @@ public partial class App : Application
             _immersiveWindow?.Hide();
             if (_main is not { IsVisible:true } || _main.WindowState==WindowState.Minimized) ShowMain();
         }
-        _main?.SetRemoteMode(enabled);
+        // A phone leaving must not dismiss a view opened at the computer.
+        if (enabled || _main?.StageFromPhone == true)
+            _main?.SetStageActive(enabled, fromPhone: enabled);
     }
     public void ShowRemote() { if (_remoteWindow == null) { _remoteWindow = new(Remote); _remoteWindow.Closed += (_, _) => _remoteWindow = null; } _remoteWindow.Show(); _remoteWindow.Activate(); }
     internal void ToggleTaskbar()

@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 namespace ChiliMusic;
 
 // Composite first, then dither: low-alpha gradients otherwise show opacity steps.
@@ -17,6 +19,12 @@ public sealed class CoverAtmosphere : FrameworkElement
     public bool HasColor => (bool)GetValue(HasColorProperty);
     private ArtworkPalette _palette;
     private BitmapSource? _image;
+    public bool IsStage { get; set; }
+    private StagePalette? _target;
+    private StagePalette _origin;
+    private ImageBrush? _transition;
+    private readonly DispatcherTimer _sampleDelay = new() { Interval = TimeSpan.FromMilliseconds(320) };
+    internal string[]? StageColors => _target?.Web;
     private int _transparency;
     internal int Transparency
     {
@@ -32,16 +40,60 @@ public sealed class CoverAtmosphere : FrameworkElement
     {
         IsHitTestVisible = false;
         Loaded += (_, _) => { Theme.Updated += Refresh; Refresh(); };
-        Unloaded += (_, _) => Theme.Updated -= Refresh;
+        Unloaded += (_, _) => { Theme.Updated -= Refresh; _sampleDelay.Stop(); };
+        _sampleDelay.Tick += (_, _) => { _sampleDelay.Stop(); Sample(); };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsStage || IsVisible) return;
+            _sampleDelay.Stop();
+            Sample(); // release both full-size layers when the wall closes
+        };
     }
-    private void Refresh() { _image = null; InvalidateVisual(); }
+    private DispatcherTimer? _resizeDelay;
+    protected override void OnRenderSizeChanged(SizeChangedInfo info)
+    {
+        base.OnRenderSizeChanged(info);
+        if (_image == null) return;
+        if (_resizeDelay == null)
+        {
+            _resizeDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
+            _resizeDelay.Tick += (_, _) => { _resizeDelay.Stop(); InvalidateVisual(); };
+        }
+        _resizeDelay.Stop();
+        _resizeDelay.Start();
+    }
+    private int _revision;
+    private void Refresh()
+    {
+        _revision++;
+        _image = _underlay = null;
+        _transition = null;
+        InvalidateVisual();
+    }
     private static void Changed(DependencyObject owner, DependencyPropertyChangedEventArgs e)
     {
         var view = (CoverAtmosphere)owner;
         if (e.Property == FallbackArtworkProperty && view.Artwork != null) return;
-        view._palette = (view.Artwork ?? view.FallbackArtwork) is BitmapSource bitmap ? CoverPalette.Sample(bitmap) : default;
-        view.SetValue(HasColorPropertyKey, view._palette.Primary.HasValue);
-        view.Refresh();
+        view._sampleDelay.Stop();
+        // The player clears Cover while looking up the next track. Avoid an
+        // intervening flash of the default theme on a cache hit.
+        view._revision++;
+        if (view.IsStage && view.IsVisible && view._image != null)
+        {
+            view._sampleDelay.Interval = TimeSpan.FromMilliseconds(view.Artwork == null ? 320 : 135);
+            view._sampleDelay.Start();
+        }
+        else view.Sample();
+    }
+    private bool _hasArt;
+    private void Sample()
+    {
+        _hasArt = (Artwork ?? FallbackArtwork) != null;
+        _palette = (Artwork ?? FallbackArtwork) is BitmapSource bitmap ? CoverPalette.Sample(bitmap) : default;
+        SetValue(HasColorPropertyKey, _palette.Primary.HasValue);
+        if (IsStage && IsVisible && _image != null && !SystemParameters.HighContrast)
+            UpdateStageAsync();
+        else Refresh();
     }
     protected override void OnRender(DrawingContext drawing)
     {
@@ -49,13 +101,30 @@ public sealed class CoverAtmosphere : FrameworkElement
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
         var bounds = new Rect(RenderSize);
         var backgroundBrush = TryFindResource("BackgroundBrush") as SolidColorBrush ?? Brushes.White;
-        if (SystemParameters.HighContrast) { drawing.DrawRectangle(backgroundBrush, null, bounds); return; }
+        if (SystemParameters.HighContrast)
+        {
+            if (IsStage) _target = new(backgroundBrush.Color, backgroundBrush.Color, backgroundBrush.Color, backgroundBrush.Color);
+            drawing.DrawRectangle(backgroundBrush, null, bounds);
+            return;
+        }
         if (!_palette.Primary.HasValue && !FullWindow) return;
         Color first = _palette.Primary ?? Color.FromRgb(86, 198, 187);
         var dpi = VisualTreeHelper.GetDpi(this);
         int width = Math.Max(1, (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX));
         int height = Math.Max(1, (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY));
-        if (_image == null || _image.PixelWidth != width || _image.PixelHeight != height || _image.DpiX != dpi.PixelsPerInchX || _image.DpiY != dpi.PixelsPerInchY)
+        // Stretch the cached frame during interactive resizing. Regenerate it
+        // at native device resolution only once the dimensions settle.
+        if (_resizeDelay?.IsEnabled == true && _image != null)
+        {
+            width = _image.PixelWidth;
+            height = _image.PixelHeight;
+        }
+        if (IsStage)
+        {
+            DrawStage(drawing, bounds, dpi, width, height, backgroundBrush.Color);
+            return;
+        }
+        if (_image == null || _image.PixelWidth != width || _image.PixelHeight != height || Math.Abs(_image.DpiX - dpi.PixelsPerInchX) > .01 || Math.Abs(_image.DpiY - dpi.PixelsPerInchY) > .01)
         {
             var background = backgroundBrush.Color;
             CoverPalette.ToHsl(first, out double hue, out double saturation, out _);
@@ -65,7 +134,8 @@ public sealed class CoverAtmosphere : FrameworkElement
             // quantization can turn a smooth ramp into a few broad, visible bands.
             byte alpha = (byte)Math.Round(255 * (1 - Transparency * .01));
             double coverage = alpha / 255d;
-            var pixels = new byte[width * height * 4];
+            using var buffer = new GradientBuffer(width, height);
+            var pixels = buffer.Pixels;
             bool fullWindow = FullWindow;
             double opacity = Theme.IsDark ? (fullWindow ? .22 : .38) : (fullWindow ? .20 : .22);
             double primaryRadius = fullWindow ? 1.05 : .9;
@@ -78,7 +148,7 @@ public sealed class CoverAtmosphere : FrameworkElement
                 double px = (x + .5) / width;
                 columns[x] = (SquaredDistance(px, .18, primaryRadius), SquaredDistance(px, .95, secondaryRadius));
             }
-            for (int y = 0; y < height; y++)
+            Parallel.For(0, height, new ParallelOptions { MaxDegreeOfParallelism = 4 }, y =>
             {
                 double py = (y + .5) / height;
                 double fade = Math.Clamp((1 - py) / fadeRange, 0, 1);
@@ -96,21 +166,91 @@ public sealed class CoverAtmosphere : FrameworkElement
                     double b = background.B + (first.B - background.B) * a;
                     a = Glow(column.Secondary + secondaryY) * strength * .68;
                     r += (second.R - r) * a; g += (second.G - g) * a; b += (second.B - b) * a;
-                    // Stable sub-level noise avoids both bands and animated shimmer.
-                    uint hash = unchecked((uint)x * 747796405u + (uint)y * 2891336453u);
-                    hash = unchecked(((hash >> (int)((hash >> 28) + 4)) ^ hash) * 277803737u);
-                    double noise = ((hash >> 22) & 1023) / 1024d - .5;
+                    double noise = GradientNoise(x,y,1.6);
                     int index = (y * width + x) * 4;
-                    pixels[index] = Quantize(b * coverage, noise);
-                    pixels[index + 1] = Quantize(g * coverage, noise);
-                    pixels[index + 2] = Quantize(r * coverage, noise);
+                    pixels[index] = Quantize(b * coverage, noise, alpha);
+                    pixels[index + 1] = Quantize(g * coverage, noise, alpha);
+                    pixels[index + 2] = Quantize(r * coverage, noise, alpha);
                     pixels[index + 3] = alpha;
                 }
-            }
-            _image = BitmapSource.Create(width, height, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32, null, pixels, width * 4);
-            _image.Freeze();
+            });
+            _image = buffer.Freeze(dpi);
         }
         drawing.DrawImage(_image, bounds);
+    }
+    private async void UpdateStageAsync()
+    {
+        var baseColor = (TryFindResource("BackgroundBrush") as SolidColorBrush ?? Brushes.White).Color;
+        var next = StagePalette.Create(_palette, baseColor, _hasArt);
+        if (_target == next || _image == null) return;
+        var previous = _image;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        int width = previous.PixelWidth, height = previous.PixelHeight;
+        int revision = ++_revision;
+        var frame = await Task.Run(() => next.Render(width, height, dpi));
+        if (revision != _revision || _image != previous) return;
+        var start = _target!.Value;
+        if (_transition != null)
+        {
+            // Continue from the visible mix on an interrupted fade. Never keep
+            // an ever-growing chain of nested full-window bitmap layers.
+            start = StagePalette.Blend(_origin, start, _transition.Opacity);
+            previous = start.Render(width, height, dpi);
+        }
+        _image = frame;
+        _target = next;
+        _transition = null;
+        if (IsVisible && SystemParameters.ClientAreaAnimation)
+        {
+            _origin = start;
+            _underlay = previous;
+            var overlay = _transition = new ImageBrush(frame);
+            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(820))
+                { EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+            fade.Completed += (_, _) =>
+            {
+                if (_transition != overlay) return;
+                _transition = null;
+                _underlay = null;
+                InvalidateVisual();
+            };
+            overlay.BeginAnimation(Brush.OpacityProperty, fade);
+        }
+        InvalidateVisual();
+    }
+
+    private void DrawStage(DrawingContext drawing, Rect bounds, DpiScale dpi, int width, int height, Color background)
+    {
+        if (_image == null || _image.PixelWidth != width || _image.PixelHeight != height)
+        {
+            _transition = null;
+            _target = StagePalette.Create(_palette, background, _hasArt);
+            _image = _target.Value.Render(width, height, dpi);
+        }
+        // Apply window transparency once to the composite, never to each layer.
+        drawing.PushOpacity(1 - Transparency * .01);
+        if (_transition != null)
+        {
+            drawing.DrawImage(_underlay, bounds);
+            drawing.DrawRectangle(_transition, null, bounds);
+        }
+        else { _underlay = null; drawing.DrawImage(_image, bounds); }
+        drawing.Pop();
+    }
+    private BitmapSource? _underlay;
+    // Stable triangular dither survives the second rounding step when Windows
+    // composites a translucent window. Share the sample across RGB to keep it neutral.
+    internal static double GradientNoise(int x, int y, double strength)
+    {
+        uint hash = PixelHash(x,y);
+        return (((hash >> 22) + ((hash >> 12) & 1023)) / 1023d - 1) * strength;
+    }
+    internal static double Dither(int x, int y) => (PixelHash(x,y) >> 22) / 1024d;
+    private static uint PixelHash(int x, int y)
+    {
+        uint hash = unchecked((uint)x * 747796405u + (uint)y * 2891336453u);
+        hash = unchecked(((hash >> (int)((hash >> 28) + 4)) ^ hash) * 277803737u);
+        return hash;
     }
     private static double SquaredDistance(double point, double center, double radius)
     {
@@ -122,5 +262,20 @@ public sealed class CoverAtmosphere : FrameworkElement
         double t = Math.Max(0, 1 - squaredDistance);
         return t * t * t;
     }
-    private static byte Quantize(double value, double noise) => (byte)Math.Clamp(Math.Floor(value + noise + .5), 0, 255);
+    internal static byte Quantize(double value, double noise, byte alpha = 255) =>
+        (byte)Math.Clamp(value + noise + .5, 0, alpha);
+}
+
+// BitmapSource.Create copies the frame. Reuse the staging array instead of
+// allocating a second multi-megabyte array on every resize or track change.
+internal sealed class GradientBuffer(int width, int height) : IDisposable
+{
+    internal byte[] Pixels { get; } = System.Buffers.ArrayPool<byte>.Shared.Rent(checked(width * height * 4));
+    internal BitmapSource Freeze(DpiScale dpi)
+    {
+        var image = BitmapSource.Create(width, height, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32, null, Pixels, width * 4);
+        image.Freeze();
+        return image;
+    }
+    public void Dispose() => System.Buffers.ArrayPool<byte>.Shared.Return(Pixels);
 }

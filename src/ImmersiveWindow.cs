@@ -17,6 +17,7 @@ internal sealed class ImmersiveWindow : Window
     internal Popup QueuePopup { get; }
     internal ListBox QueueList { get; }
     internal LyricsView Lyrics { get; }
+    internal Button StageSwitch { get; }
     internal PlaybackSeekSlider SeekSlider { get; }
     private IntPtr _slotHandle;
     internal void ConfigureSlot() => MainWindow.RegisterSlot(_slotHandle, ((App)Application.Current).Vm);
@@ -54,7 +55,22 @@ internal sealed class ImmersiveWindow : Window
         var header = new Grid { Margin = new Thickness(16, 0, 10, 0) }; header.ColumnDefinitions.Add(new() { Width = new GridLength(130) }); header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); header.ColumnDefinitions.Add(new() { Width = new GridLength(130) }); layout.Children.Add(header);
         var back = new Button { Width = 78, Height = 34, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0), Margin = new Thickness(0), ToolTip = "返回音乐库 · Esc" }; back.SetResourceReference(StyleProperty, "IconButton"); back.ContentTemplate = null; back.SetResourceReference(FontFamilyProperty, "AppFont");
         var backLabel = new StackPanel { Orientation = Orientation.Horizontal }; backLabel.Children.Add(new CenteredGlyph { Text = "\uE76B", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center }); backLabel.Children.Add(new TextBlock { Text = "返回", FontSize = 12, VerticalAlignment = VerticalAlignment.Center }); back.Content = backLabel; back.Click += (_, _) => Close(); WindowChrome.SetIsHitTestVisibleInChrome(back, true); header.Children.Add(back);
-        var heading = new TextBlock { Text = "正在播放", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(heading, 1); header.Children.Add(heading);
+        bool switchToWall = false;
+        var modes = new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center };
+        Grid.SetColumn(modes,1); header.Children.Add(modes);
+        modes.Children.Add(new TextBlock { Text="唱片歌词", FontSize=13, FontWeight=FontWeights.SemiBold, VerticalAlignment=VerticalAlignment.Center });
+        StageSwitch = new Button { Content="专辑墙播放", ToolTip="专辑墙播放 · Ctrl+Shift+P", FontSize=13, Background=Brushes.Transparent,
+            BorderThickness=new Thickness(0), Height=34, Padding=new Thickness(14,0,14,0), Margin=new Thickness(8,0,0,0) };
+        StageSwitch.SetResourceReference(ForegroundProperty,"MutedBrush");
+        WindowChrome.SetIsHitTestVisibleInChrome(StageSwitch,true);
+        void OpenStage() { switchToWall=true; Close(); }
+        StageSwitch.Click+=(_,_)=>OpenStage();
+        modes.Children.Add(StageSwitch);
+        PreviewKeyDown+=(_,e)=>
+        {
+            if (e.Key != Key.P || Keyboard.Modifiers != (ModifierKeys.Control|ModifierKeys.Shift)) return;
+            e.Handled=true; if (!e.IsRepeat) OpenStage();
+        };
         var caption = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(caption, 2); header.Children.Add(caption);
         foreach (var button in new[] { MakeIcon("\uE921", "最小化", () => WindowState = WindowState.Minimized, 36, 12), MakeIcon("\uE922", "最大化 / 还原", () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized, 36, 12), MakeIcon("\uE8BB", "关闭播放页", Close, 36, 13) }) { WindowChrome.SetIsHitTestVisibleInChrome(button, true); caption.Children.Add(button); }
         var content = new Grid { Margin = new Thickness(42, 18, 42, 4) }; content.ColumnDefinitions.Add(new() { Width = new GridLength(.43, GridUnitType.Star) }); content.ColumnDefinitions.Add(new() { Width = new GridLength(.57, GridUnitType.Star) }); Grid.SetRow(content, 1); layout.Children.Add(content);
@@ -140,7 +156,7 @@ internal sealed class ImmersiveWindow : Window
         void PlaySelected() { int index = QueueList.SelectedIndex; if (index >= 0) vm.Run(() => vm.PlayAsync(index)); }
         QueueList.MouseDoubleClick += (_, _) => PlaySelected(); QueueList.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { QueuePopup.IsOpen = false; e.Handled = true; } else if (e.Key == Key.Enter) { PlaySelected(); e.Handled = true; } };
         WindowAppearance.Attach(this); PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { if (QueuePopup.IsOpen) QueuePopup.IsOpen = false; else Close(); e.Handled = true; } };
-        Closed += (_, _) => { QueuePopup.IsOpen = false; Theme.Updated -= UpdateTheme; var app = (App)Application.Current; if (!app.Exiting) app.ShowMain(); };
+        Closed += (_, _) => { QueuePopup.IsOpen = false; Theme.Updated -= UpdateTheme; var app = (App)Application.Current; if (!app.Exiting) { if (switchToWall) app.ShowStage(); else app.ShowMain(); } };
     }
     private static DrawingImage Vinyl()
     {

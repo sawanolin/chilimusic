@@ -11,7 +11,7 @@ public partial class MainWindow
 {
     private double _offset;
     private Track[]? _manualWall;
-    private IReadOnlyList<Track> TideTracks => RemoteMode ? Vm.Queue : _manualWall != null ? _manualWall : Vm.Results;
+    private IReadOnlyList<Track> TideTracks => StageActive ? Vm.Queue : _manualWall != null ? _manualWall : Vm.Results;
     private int _wallGeneration;
     private bool DefaultTide => Vm.HasDiscovery && Vm.BrowseItem == null && Vm.Section is "每日推荐" or "我喜欢的音乐";
     private void AlbumWallClick(object sender, RoutedEventArgs e)
@@ -34,7 +34,7 @@ public partial class MainWindow
 
     private void RefreshTide()
     {
-        if (Tide == null || RemoteMode) return;
+        if (Tide == null || StageActive) return;
         bool page = _manualWall!=null || DefaultTide;
         bool available = page && (_manualWall!=null || !Vm.IsBrowsing) && TideTracks.Count > 0;
         bool visible = available && !_listMode;
@@ -62,10 +62,21 @@ public partial class MainWindow
     internal double WallPosition => _pan;
     internal IEnumerable<Button> WallButtons => _panels.Values.SelectMany(p => p.Surface.Children.OfType<Button>());
 
+    private bool _drifting;
+    private void UpdateDrift()
+    {
+        bool needed = _rendering && IsVisible && WindowState != WindowState.Minimized &&
+            (!_paused || Math.Abs(_remaining) > .2 || Math.Abs(_velocity) > 2);
+        if (_drifting == needed) return;
+        _drifting = needed;
+        _previousFrame = default;
+        if (needed) CompositionTarget.Rendering += Drift;
+        else CompositionTarget.Rendering -= Drift;
+    }
     private void ClearSea()
     {
-        if (_rendering) CompositionTarget.Rendering -= Drift;
         _rendering = false;
+        UpdateDrift();
         _pressed = _dragging = false;
         if (ActiveCanvas.IsMouseCaptured) ActiveCanvas.ReleaseMouseCapture();
         _previousFrame = default;
@@ -91,6 +102,7 @@ public partial class MainWindow
     {
         _paused = !_paused;
         _velocity = _remaining = 0;
+        UpdateDrift();
         TidePause.Content = _paused ? "继续流动" : "暂停流动";
     }
     private void TidePage(object sender, RoutedEventArgs e) => Slide(((string)((Button)sender).Tag=="1"?1:-1)*Sea.ActualWidth*.76);
@@ -99,13 +111,14 @@ public partial class MainWindow
         _remaining = Math.Clamp(_remaining + distance,-2*ActiveCanvas.ActualWidth,2*ActiveCanvas.ActualWidth);
         _velocity = 0;
         _resume = Environment.TickCount64 + 1400;
+        UpdateDrift();
     }
     private void TideWheel(object sender, MouseWheelEventArgs e)
     {
         e.Handled=true;
         Slide(-e.Delta * 1.35);
     }
-    private void SeaDown(object sender, MouseButtonEventArgs e) => BeginPan(RemoteMode ? e.GetPosition(StageWall).Y : e.GetPosition(Sea).X);
+    private void SeaDown(object sender, MouseButtonEventArgs e) => BeginPan(StageActive ? e.GetPosition(StageWall).Y : e.GetPosition(Sea).X);
     internal void BeginPan(double x)
     {
         _pressed=true; _dragging=false;
@@ -118,7 +131,7 @@ public partial class MainWindow
     {
         if (!_pressed) return;
         if (e.LeftButton != MouseButtonState.Pressed) { EndPan(); return; }
-        PanTo(RemoteMode ? e.GetPosition(StageWall).Y : e.GetPosition(Sea).X, true);
+        PanTo(StageActive ? e.GetPosition(StageWall).Y : e.GetPosition(Sea).X, true);
         if (_dragging) e.Handled=true;
     }
     internal void PanTo(double x, bool capture)
@@ -128,7 +141,7 @@ public partial class MainWindow
         {
             _dragging=true;
             if (capture) Mouse.Capture(ActiveCanvas);
-            ActiveCanvas.Cursor=RemoteMode ? System.Windows.Input.Cursors.ScrollNS : System.Windows.Input.Cursors.ScrollWE;
+            ActiveCanvas.Cursor=StageActive ? System.Windows.Input.Cursors.ScrollNS : System.Windows.Input.Cursors.ScrollWE;
         }
         long now=Environment.TickCount64;
         double dt=Math.Max(8,now-_sample);
@@ -156,6 +169,8 @@ public partial class MainWindow
         if (e is not RenderingEventArgs frame) return;
         var now=frame.RenderingTime;
         double dt = Math.Clamp((now-_previousFrame).TotalSeconds,0,.05);
+        // Automatic drift is slow. Keep pointer, wheel and inertia at native refresh.
+        if (!_pressed && Math.Abs(_remaining)<=.2 && Math.Abs(_velocity)<=2 && dt is >0 and <.028) return;
         _previousFrame=now;
         if (_pressed && Mouse.LeftButton != MouseButtonState.Pressed) EndPan();
         if (_pressed || !ActiveCanvas.IsVisible || WindowState==WindowState.Minimized || dt<=0) return;
@@ -176,7 +191,7 @@ public partial class MainWindow
             // A long current and a shorter returning swell move the whole mosaic.
             delta=dt*(16+42*Math.Cos(_phase)+7*Math.Sin(_phase*2.1));
         }
-        if (delta==0) return;
+        if (delta==0) { if (_paused) UpdateDrift(); return; }
         _pan+=delta;
         PlacePanels();
     }
@@ -187,14 +202,14 @@ public partial class MainWindow
         ClearSea();
         if (!ActiveCanvas.IsVisible || ActiveCanvas.ActualWidth<80 || ActiveCanvas.ActualHeight<80 || TideTracks.Count==0) return;
         _wallGeneration++;
-        _stride = RemoteMode ? StageWall.ActualWidth*1.5 : Sea.ActualHeight;
-        _perPanel=RemoteMode ? 3 : TideTracks.Count>=8 && _stride>=440 ? 8 : TideTracks.Count>=6 ? 6 : TideTracks.Count>=4 ? 4 : 1;
+        _stride = StageActive ? StageWall.ActualWidth*1.5 : Sea.ActualHeight;
+        _perPanel=StageActive ? 3 : TideTracks.Count>=8 && _stride>=440 ? 8 : TideTracks.Count>=6 ? 6 : TideTracks.Count>=4 ? 4 : 1;
         _pan = _offset * _stride / _perPanel;
         TideCount.Text=$"{TideTracks.Count} 首    ·    拖动浏览，单击播放";
         TidePause.Content=_paused ? "继续流动" : "暂停流动";
         PlacePanels();
-        CompositionTarget.Rendering+=Drift;
         _rendering=true;
+        UpdateDrift();
     }
 
     // Every panel is a complete square tiling. Only a small buffer outside the viewport is kept.
@@ -209,7 +224,7 @@ public partial class MainWindow
     {
         int total=TideTracks.Count;
         if (total==0 || _stride<=0) return;
-        int first=(int)Math.Floor(_pan/_stride-.24), last=(int)Math.Floor((_pan+(RemoteMode ? StageWall.ActualHeight : Sea.ActualWidth))/_stride+.24);
+        int first=(int)Math.Floor(_pan/_stride-.24), last=(int)Math.Floor((_pan+(StageActive ? StageWall.ActualHeight : Sea.ActualWidth))/_stride+.24);
         if (first!=_firstPanel || last!=_lastPanel)
         {
             _firstPanel=first; _lastPanel=last;
@@ -224,13 +239,14 @@ public partial class MainWindow
             for(int i=first;i<=last;i++)
             {
                 if (_panels.ContainsKey(i)) continue;
-                var panel=new Canvas { Width=_stride, Height=_stride, RenderTransform=new TranslateTransform() };
+                var panel=new Canvas { Width=StageActive ? _stride*2/3 : _stride, Height=_stride, RenderTransform=new TranslateTransform(),
+                    CacheMode=new BitmapCache() };
                 var lifetime=new CancellationTokenSource();
                 // Cache the low frequency layer once as artwork arrives. Both layers
                 // share one transform, so even fractional pans preserve alignment.
                 var diffuse = new Canvas
                 {
-                    Width = _stride, Height = _stride, RenderTransform = panel.RenderTransform,
+                    Width = panel.Width, Height = _stride, RenderTransform = panel.RenderTransform,
                     CacheMode = new BitmapCache(.5),
                     Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 15 }
                 };
@@ -242,8 +258,8 @@ public partial class MainWindow
                 for(int j=0;j<cells.Length;j++)
                 {
                     var (x,y,d)=cells[j];
-                    if (!RemoteMode && (i & 1)!=0) y=units-y-d;
-                    if ((i & (RemoteMode ? 1 : 2))!=0) x=(RemoteMode ? 2 : units)-x-d;
+                    if (!StageActive && (i & 1)!=0) y=units-y-d;
+                    if ((i & (StageActive ? 1 : 2))!=0) x=(StageActive ? 2 : units)-x-d;
                     int index=((i*_perPanel+j)%total+total)%total;
                     var haze = new Border { Width=_stride*d/units, Height=_stride*d/units };
                     Canvas.SetLeft(haze,_stride*x/units);
@@ -259,7 +275,7 @@ public partial class MainWindow
         foreach(var pair in _panels)
         {
             var transform=(TranslateTransform)pair.Value.Surface.RenderTransform;
-            if (RemoteMode) transform.Y=pair.Key*_stride-_pan;
+            if (StageActive) transform.Y=pair.Key*_stride-_pan;
             else transform.X=pair.Key*_stride-_pan;
         }
         _offset=_pan*_perPanel/_stride;
@@ -273,8 +289,12 @@ public partial class MainWindow
         double band = Math.Min(.20, 14 / size);
         var mask = new LinearGradientBrush { EndPoint = vertical ? new(0,1) : new(1,0) };
         mask.GradientStops.Add(new(Colors.Transparent,0));
+        mask.GradientStops.Add(new(Color.FromArgb(40,0,0,0),band*.25));
+        mask.GradientStops.Add(new(Color.FromArgb(215,0,0,0),band*.75));
         mask.GradientStops.Add(new(Colors.Black,band));
         mask.GradientStops.Add(new(Colors.Black,1-band));
+        mask.GradientStops.Add(new(Color.FromArgb(215,0,0,0),1-band*.75));
+        mask.GradientStops.Add(new(Color.FromArgb(40,0,0,0),1-band*.25));
         mask.GradientStops.Add(new(Colors.Transparent,1));
         mask.Freeze();
         return mask;
@@ -290,7 +310,7 @@ public partial class MainWindow
         button.Content=layers;
         var art = new Border { Background=(Brush)FindResource("SelectedBrush"), OpacityMask=Feather(size,false), Opacity=.94 };
         haze.SetBinding(Border.BackgroundProperty, new Binding("Background") { Source=art });
-        if (RemoteMode)
+        if (StageActive)
         {
             var note=new CenteredGlyph { Text="♪", FontSize=32, Foreground=(Brush)FindResource("MutedBrush"), HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center };
             layers.Children.Add(note);
@@ -314,7 +334,7 @@ public partial class MainWindow
         shade.GradientStops.Add(new(Color.FromArgb(182,8,18,36),.74));
         shade.GradientStops.Add(new(Color.FromArgb(0,8,18,36),1));
         var info = new Border { Child=caption, Background=shade, OpacityMask=Feather(size,false), Height=Math.Min(96,size*.58),
-            VerticalAlignment=VerticalAlignment.Bottom, Opacity=!RemoteMode && size>=166 ? 1 : 0 };
+            VerticalAlignment=VerticalAlignment.Bottom, Opacity=!StageActive && size>=166 ? 1 : 0 };
         layers.Children.Add(info);
         var play = new Border { CornerRadius=new(20), Width=38, Height=38,
             Background=new SolidColorBrush(Color.FromArgb(206,255,255,255)),
@@ -325,23 +345,23 @@ public partial class MainWindow
         {
             bool on = (button.IsMouseOver && !_dragging) || button.IsKeyboardFocused;
             play.Opacity=on ? 1 : 0;
-            info.Opacity=on || !RemoteMode && size>=166 ? 1 : 0;
+            info.Opacity=on || !StageActive && size>=166 ? 1 : 0;
             art.Opacity=on ? 1 : .94;
         }
         button.MouseEnter += (_,_) => FocusArt();
         button.MouseLeave += (_,_) => FocusArt();
         button.IsKeyboardFocusedChanged += (_,_) => FocusArt();
-        button.Click += (_,_) => { if (!_dragging) Vm.Run(() => RemoteMode ? PlayWallSongAsync(song) : Vm.PlayFromListAsync(song,TideTracks)); };
+        button.Click += (_,_) => { if (!_dragging) Vm.Run(() => StageActive ? PlayWallSongAsync(song) : Vm.PlayFromListAsync(song,TideTracks)); };
         if (song.IsLocal) _=LoadLocalArtAsync(art,song,ct);
         else _ = LoadWallArtAsync(art,song.CoverArt,ct,size>195 ? 560 : size>105 ? 384 : 192);
         return button;
     }
 
-    private static async Task LoadLocalArtAsync(Border frame,Track song,CancellationToken ct)
+    private async Task LoadLocalArtAsync(Border frame,Track song,CancellationToken ct)
     {
         try
         {
-            var cover=await Task.Run(()=>CoverCacheService.Load(RemoteControlService.LocalCoverPath(song),420),ct);
+            var cover=await Vm.Covers.LocalThumbnailAsync(song,ct);
             if (!ct.IsCancellationRequested && cover!=null) frame.Background=new ImageBrush(cover) { Stretch=Stretch.UniformToFill };
         }
         catch (OperationCanceledException) { }

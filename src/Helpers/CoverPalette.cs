@@ -17,7 +17,15 @@ internal static class CoverPalette
         { Weight += weight; X += Math.Cos(hue * Math.Tau) * weight; Y += Math.Sin(hue * Math.Tau) * weight; Saturation += saturation * weight; Lightness += lightness * weight; }
     }
 
-    internal static ArtworkPalette Sample(BitmapSource image)
+    // The theme, library, lyrics and wall often see the very same frozen image.
+    // Keep only a weak association so evicting a cover releases its colours too.
+    private sealed record Entry(ArtworkPalette Value);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapSource,Entry> Cache = new();
+    internal static ArtworkPalette Sample(BitmapSource image) => image.IsFrozen
+        ? Cache.GetValue(image, static source => new Entry(Analyze(source))).Value
+        : Analyze(image);
+
+    private static ArtworkPalette Analyze(BitmapSource image)
     {
         // Decode/sample a small frame; full-resolution cover art never allocates a second pixel buffer.
         double scale = Math.Min(1, 96d / Math.Max(image.PixelWidth, image.PixelHeight));

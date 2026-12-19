@@ -155,6 +155,15 @@ public partial class App : Application
     {
         _mini?.Hide(); bool created = _main == null; _main ??= new(Vm); _main.Show(); if (_main.WindowState == WindowState.Minimized) _main.WindowState = WindowState.Normal; _main.Activate(); if (created) Vm.Run(() => Vm.BrowseAsync(Vm.HasDiscovery ? "发现音乐" : Vm.Settings.LastSection is "所有歌曲" or "最近添加" or "专辑" or "歌手" or "歌单" or "本地音乐" or "离线音乐" or "本机历史" ? Vm.Settings.LastSection : Vm.IsLocalCatalog ? "本地音乐" : "最近添加")); if (queue || search) _main.SetStageActive(false); if (queue) _main.FocusQueue(); if (search) _main.FocusSearch();
     }
+    internal void ApplySeatView(int view)
+    {
+        if (view==0 || Exiting || _main==null) return;
+        _immersiveWindow?.Hide();
+        ShowMain();
+        _main.SetStageActive(view>=2);
+        if (view==2) _main.ClosePool();
+        if (view==3) _ = _main.OpenPoolAsync();
+    }
     internal void ShowStage()
     {
         ShowMain();
@@ -175,13 +184,6 @@ public partial class App : Application
             _main?.SetStageActive(enabled, fromPhone: enabled);
     }
     public void ShowRemote() { if (_remoteWindow == null) { _remoteWindow = new(Remote); _remoteWindow.Closed += (_, _) => _remoteWindow = null; } _remoteWindow.Show(); _remoteWindow.Activate(); }
-    internal void ToggleTaskbar()
-    {
-        Vm.Settings.TaskbarEnabled = !Vm.Settings.TaskbarEnabled;
-        Vm.SaveSettings();
-        _settingsWindow?.SyncTaskbar(Vm.Settings.TaskbarEnabled);
-        OnSettingsChanged();
-    }
     private void OnSettingsChanged() { _taskbar?.Refresh(); _main?.ApplyGlass(); _main?.ConfigurePreview(); _immersiveWindow?.ConfigureSlot(); }
     public void ShowTools(string tab, IEnumerable<Track>? selection = null)
     {

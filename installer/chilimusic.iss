@@ -1,5 +1,5 @@
 #ifndef AppVersion
-#define AppVersion "1.4.2"
+#define AppVersion "1.4.3"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist"
@@ -65,6 +65,12 @@ Source: "{#Payload}chilimusic.runtimeconfig.json"; DestDir: "{app}"; Flags: igno
 Source: "{#Payload}Microsoft.Windows.SDK.NET.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}WinRT.Runtime.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}TagLibSharp.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}NAudio.Core.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}NAudio.Wasapi.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}Microsoft.Web.WebView2.Core.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}Microsoft.Web.WebView2.WinForms.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}Microsoft.Web.WebView2.Wpf.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}QRCoder.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}mpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}vulkan-1.dll"; DestDir: "{app}"; Flags: ignoreversion
@@ -73,11 +79,23 @@ Source: "{#Payload}CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}licenses\*.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "{#Payload}licenses\Sonora-NOTICE.md"; DestDir: "{app}\licenses"; Flags: ignoreversion
-Source: "{#Payload}docs\images\main-product.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
-Source: "{#Payload}docs\images\immersive-player.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
-Source: "{#Payload}docs\images\taskbar-playing.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
-Source: "{#Payload}docs\images\tray-menu.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\pool-table.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\pool-rise.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\pool.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\main-product.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\immersive-player.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\album-wall.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\phone-wall.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\phone-table.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\phone-pool.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\phone-player.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
 Source: "{#Payload}docs\images\mini-player.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\tray-menu.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "{#Payload}docs\images\taskbar-playing.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+
+[InstallDelete]
+Type: files; Name: "{app}\docs\images\main-product.png"
+Type: files; Name: "{app}\docs\images\immersive-player.png"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\ChiliMusic.Audio"; ValueType: string; ValueData: "chilimusic 音乐文件"; Flags: uninsdeletekey; Tasks: fileassociation

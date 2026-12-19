@@ -63,7 +63,7 @@ internal sealed partial class RemoteControlService : IDisposable
     {
         var uri = new Uri("http://localhost" + request.Target); string path = uri.AbsolutePath;
         var query = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)).GroupBy(p => Uri.UnescapeDataString(p[0])).ToDictionary(g => g.Key, g => Uri.UnescapeDataString(g.First().Length == 2 ? g.First()[1].Replace('+', ' ') : ""));
-        if (request.Method == "GET" && path is "/" or "/index.html" or "/app.js" or "/style.css")
+        if (request.Method == "GET" && path is "/" or "/index.html" or "/app.js" or "/style.css" or "/pool.js" or "/pool.css")
         {
             string name = path == "/" ? "index.html" : path.TrimStart('/');
             using var resource = typeof(RemoteControlService).Assembly.GetManifestResourceStream("chilimusic.RemoteWeb." + name) ?? typeof(RemoteControlService).Assembly.GetManifestResourceStream("ChiliMusic.RemoteWeb." + name);
@@ -84,11 +84,19 @@ internal sealed partial class RemoteControlService : IDisposable
         try
         {
             if (path == "/api/state" && request.Method == "GET") return Result(await Ui(() => State(request.Headers["X-Chili-Token"])));
+            if (path=="/api/pool-art" && request.Method=="GET")
+                return Result(await UiAsync(()=>Desktop is { PoolActive:true } w && int.TryParse(query.GetValueOrDefault("index"),out int index)
+                    && int.TryParse(query.GetValueOrDefault("generation"),out int gen) ? w.PoolArtAsync(index,gen,ct) : throw new ArgumentException()));
             if (path=="/api/wall" && request.Method=="GET")
                 return await Ui(()=> Desktop is { WallActive:true } w && int.TryParse(query.GetValueOrDefault("panel"),out var i) ?
                     Result(w.WallSlice(i,t=>Song(t))) : Error("请先在电脑上打开专辑墙",409));
             if (path=="/api/tuning" && request.Method=="GET")
                 return await Ui(()=>Result(new { revision=_vm.TuningRevision, room=_vm.Room, labels=ListeningRoom.Labels, tips=ListeningRoom.Tips, undo=_vm.CanUndo, measuring=_vm.Measuring }));
+            if (path=="/api/wave" && request.Method=="GET")
+            {
+                var wave=await Ui(()=>new { key=_vm.Current==null ? "" : Key(_vm.Current), task=_vm.PreviewWaveAsync() });
+                return Result(new { wave.key, peaks=await wave.task.WaitAsync(ct) });
+            }
             if (path == "/api/lyrics" && request.Method == "GET") return Result(await Ui(() => new { key = _vm.Current == null ? "" : Key(_vm.Current), revision = _vm.LyricsRevision, status = _vm.LyricsStatus, offset = _vm.LyricOffset, lines = _vm.LyricLines.Take(4000).Select(l => new { time = l.Time, text = l.Text, translation = l.Translation }).ToArray() }));
             if (path == "/api/queue" && request.Method == "GET") return Result(await Ui(() => { int offset = Offset(query); return new { revision = _revision, total = _vm.Queue.Count, offset, tracks = _vm.Queue.Skip(offset).Take(100).Select((t, i) => Song(t, offset + i)).ToArray() }; }));
             if (path == "/api/library" && request.Method == "GET") return Result(await UiAsync(() => LibraryAsync(query, ct)));
@@ -110,7 +118,7 @@ internal sealed partial class RemoteControlService : IDisposable
                 using var document = JsonDocument.Parse(request.Body); var command = document.RootElement.Clone();
                 await _commands.WaitAsync(ct);
                 try { return Result(await UiAsync(async () => { await CommandAsync(command, request.Headers["X-Chili-Token"]);
-                    if (command.GetProperty("action").GetString()=="wall-pan") return (object)new { ok=true };
+                    if (command.GetProperty("action").GetString() is "wall-pan" or "pool-frame") return (object)new { ok=true };
                     return State(request.Headers["X-Chili-Token"]); })); } finally { _commands.Release(); }
             }
             return Error("页面不存在", 404);
@@ -154,7 +162,7 @@ internal sealed partial class RemoteControlService : IDisposable
         string key = Guid.NewGuid().ToString("N"); _contexts[key] = tracks; return key;
     }
     private static MainWindow? Desktop => Application.Current.Windows.OfType<MainWindow>().FirstOrDefault();
-    private object State(string token) => new { tuningRevision=_vm.TuningRevision, remote=Desktop?.StageActive==true, wall=Desktop?.MirroredWall, exclusive=_vm.Settings.Exclusive, catalog=_vm.CatalogSource, current = _vm.Current == null ? null : Song(_vm.Current, _vm.Index), playing = _vm.MobileOutput ? _vm.MobilePlaying : !_vm.Player.IsIdle && !_vm.Player.IsPaused, idle = _vm.Current == null || !_vm.MobileOutput && _vm.Player.IsIdle, position = _vm.Position, duration = _vm.Duration, volume = _vm.Volume, mute = _vm.Settings.Mute, mode = (int)_vm.Settings.Mode, modeText = _vm.ModeText, revision = _revision, queueTotal = _vm.Queue.Count, next = _vm.UpcomingIndices().Select(i => Song(_vm.Queue[i], i)).ToArray(), colors = Theme.WebColors(), theme = Theme.Current.Name, dark = Theme.IsDark, seekRevision = _vm.SeekRevision, lyricsRevision = _vm.LyricsRevision, lyricOffset = _vm.LyricOffset, server = _vm.Api.NavidromeConfigured, netease = true, sleep = _vm.SleepStatus, output = _vm.MobileOutput ? "phone" : "computer", phoneOwner = token == _mobileOwner };
+    private object State(string token) => new { seat=_vm.Room.Seat, seatTips=_vm.SeatTips, tuningRevision=_vm.TuningRevision, remote=Desktop?.StageActive==true, wall=Desktop?.MirroredWall, exclusive=_vm.Settings.Exclusive, catalog=_vm.CatalogSource, current = _vm.Current == null ? null : Song(_vm.Current, _vm.Index), playing = _vm.MobileOutput ? _vm.MobilePlaying : !_vm.Player.IsIdle && !_vm.Player.IsPaused, idle = _vm.Current == null || !_vm.MobileOutput && _vm.Player.IsIdle, position = _vm.Position, duration = _vm.Duration, volume = _vm.Volume, mute = _vm.Settings.Mute, mode = (int)_vm.Settings.Mode, modeText = _vm.ModeText, revision = _revision, queueTotal = _vm.Queue.Count, next = _vm.UpcomingIndices().Select(i => Song(_vm.Queue[i], i)).ToArray(), colors = Theme.WebColors(), theme = Theme.Current.Name, dark = Theme.IsDark, seekRevision = _vm.SeekRevision, lyricsRevision = _vm.LyricsRevision, lyricOffset = _vm.LyricOffset, server = _vm.Api.NavidromeConfigured, netease = true, sleep = _vm.SleepStatus, output = _vm.MobileOutput ? "phone" : "computer", phoneOwner = token == _mobileOwner };
     private static int Offset(Dictionary<string, string> query) => query.TryGetValue("offset", out var value) && int.TryParse(value, out var offset) ? Math.Clamp(offset, 0, 100000) : 0;
     private async Task<object> LibraryAsync(Dictionary<string, string> query, CancellationToken ct)
     {
@@ -227,6 +235,18 @@ internal sealed partial class RemoteControlService : IDisposable
             case "wall-open":
                 ((App)Application.Current).RemotePlayback(true);
                 break;
+            case "wall-locate": if (Desktop is { WallActive:true } active) active.LocateCurrent(); break;
+            case "pool-open":
+                ((App)Application.Current).RemotePlayback(true);
+                if (Desktop is not { } host || _vm.Queue.Count==0) throw new ArgumentException();
+                _ = host.OpenPoolAsync(); break;
+            case "pool-close": Desktop?.ClosePool(); break;
+            case "pool-frame":
+                if (Desktop==null) throw new ArgumentException();
+                Desktop.MovePool(command); break;
+            case "pool-select":
+                if (Desktop==null) throw new ArgumentException();
+                await Desktop.SelectPoolAsync(command); break;
             case "wall-pan":
                 if (Desktop==null) throw new ArgumentException();
                 Desktop.MoveAlbumWall(Number(),command.GetProperty("generation").GetInt32()); break;
@@ -234,6 +254,9 @@ internal sealed partial class RemoteControlService : IDisposable
             case "wall-play":
                 if (Desktop is not { WallActive:true } wall || command.GetProperty("revision").GetInt32()!=_revision) throw new RemoteConflictException();
                 await wall.PlayWallSongAsync(Selected()); break;
+            case "quick-seat":
+                if (command.GetProperty("revision").GetInt32()!=_vm.TuningRevision) throw new ArgumentException();
+                _vm.QuickSeat(command.GetProperty("index").GetInt32()); break;
             case "tune":
                 if (command.GetProperty("revision").GetInt32()!=_vm.TuningRevision) throw new ArgumentException();
                 _vm.Tune(command.GetProperty("operation").GetString() ?? "",

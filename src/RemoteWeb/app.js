@@ -189,7 +189,13 @@ function render(data) {
     updateLibraryView();
   }
   const first = !state;
+  if(state?.current?.key!==data.current?.key || state?.lyricsRevision!==data.lyricsRevision) hideSeekTip();
   state = data;
+  document.querySelectorAll("[data-position]").forEach(b=>{
+    const i=+b.dataset.position;
+    b.setAttribute("aria-pressed",String(i===data.seat));
+    b.title=data.seatTips[i]+(data.output==="phone"?" · 仅影响电脑输出":"");
+  });
   if (first) switchPage("wall");
   else renderExtras(data);
   positionSampleAt = performance.now();
@@ -1016,6 +1022,7 @@ let tuning = null,
   bandIndex = 6,
   probe = null;
 function resetExtras() {
+  disposePool(); hideSeekTip(); waveData=seekDoc=null;
   for (const url of thumbCache.values()) if (url) URL.revokeObjectURL(url);
   thumbCache.clear();
   coverKey = "";
@@ -1034,6 +1041,7 @@ function resetExtras() {
   switchPage("player");
 }
 function openExtras(tab) {
+  hideSeekTip(); if(tab!=="wall")disposePool();
   if(tab!=="wall") { stopFollowing(); drag=null; }
   document.body.classList.toggle("stage-mode", tab === "wall");
   if (tab === "wall" && state) {
@@ -1081,7 +1089,10 @@ function renderExtras(data) {
     if (!seeking) $("wall-seek").value = data.position;
     setIcon($("wall-toggle"), data.playing ? "pause" : "play");
     updateWallColors(data.remote ? data.wall?.tones : null);
-    syncWall(data.wall);
+    $("pool-open").hidden=!data.queueTotal;
+    $("wall-locate").hidden=!data.wall?.active||!data.current;
+    if (data.wall?.pool) renderPool(data.wall.pool);
+    else { disposePool(); syncWall(data.wall); }
   }
   if (page === "tuning") {
     if (!adjusting) {
@@ -1605,3 +1616,106 @@ $("measure").onclick = async () => {
   }
 };
 window.addEventListener("pagehide", cancelProbe);
+
+// Coalesce touch moves. The final camera position always follows an in-flight frame.
+let phonePool, pendingFrame, postingFrame=false;
+async function sendFrame(m){
+  pendingFrame=m;
+  if(postingFrame)return;
+  postingFrame=true;
+  try {
+    while(pendingFrame && phonePool){
+      const msg=pendingFrame; pendingFrame=null;
+      try{await api("/api/command",msg)}catch{poll()}
+    }
+  }finally{postingFrame=false}
+}
+function disposePool(){
+  if(!phonePool)return;
+  phonePool.dispose(); phonePool=null;pendingFrame=null;
+  $("pool-phone").hidden=true;$("mosaic").hidden=false;
+  $("wall").classList.remove("in-pool");
+}
+function renderPool(snapshot){
+  if(!phonePool){
+    stopFollowing();drag=queuedPan=wallData=null;wallVersion=0;
+    $("mosaic").hidden=true;$("pool-phone").hidden=false;
+    $("wall").classList.add("in-pool");
+    phonePool=createTidalRoom($("pool-phone"),{
+      art:(index,generation)=>api("/api/pool-art?index="+index+"&generation="+generation),
+      send:m=>{
+        if(m.action==="pool-frame")sendFrame(m);
+        else if(m.action==="wall")command("pool-close");
+        else if(m.action==="library")switchPage("library");
+        else command(m.action,m)
+      }
+    });
+  }
+  phonePool.update(snapshot);
+}
+$("pool-open").onclick=()=>command("pool-open");
+$("wall-locate").onclick=async()=>{
+  drag=queuedPan=null;stopFollowing();lastMove=0;
+  await command("wall-locate");
+};
+for(const button of document.querySelectorAll("[data-position]")){
+  button.onclick=()=>command("quick-seat",{index:+button.dataset.position,revision:state.tuningRevision});
+}
+const seekTip=$("seek-preview");
+let seekDoc, seekRequest, waveData, waveRequest;
+function hideSeekTip(){seekTip.hidden=true}
+function showSeekTip(bar,value){
+  if(!state?.current || bar.disabled)return;
+  const rect=bar.getBoundingClientRect(),key=state.current.key,rev=state.lyricsRevision;
+  const time=Math.max(0,Math.min(+bar.max,value));
+  seekTip.hidden=false;
+  seekTip.style.left=Math.max(0,Math.min(innerWidth-seekTip.offsetWidth,rect.left+rect.width*time/bar.max-seekTip.offsetWidth/2))+"px";
+  seekTip.style.bottom=Math.max(0,innerHeight-rect.top+6)+"px";
+  const draw=()=>{
+    const lines=seekDoc?.key===key&&seekDoc.revision===rev?seekDoc.lines:[];
+    let i=lines.length-1;
+    while(i>=0&&(lines[i].time==null||lines[i].time>time+state.lyricOffset))i--;
+    seekTip.firstElementChild.textContent=clock(time);
+    for(let j=-1;j<=1;j++){
+      const line=lines[i+j];
+      seekTip.children[j+2].textContent=line?.time!=null?line.text:"";
+    }
+  };
+  draw();seekTip.dataset.time=time;
+  const canvas=seekTip.lastElementChild;
+  const peaks=waveData?.key===key?waveData.peaks:[];
+  canvas.hidden=!peaks.length;
+  if(peaks.length){
+    const g=canvas.getContext("2d");
+    g.clearRect(0,0,256,32);
+    peaks.forEach((p,i)=>{
+      g.fillStyle=i<peaks.length*time/bar.max?"#afedec":"#6e8295";
+      const h=Math.max(1,p*.32);
+      g.fillRect(i*2,(32-h)/2,1.4,h)
+    })
+  }else if(!waveRequest && waveData?.key!==key){
+    waveRequest=api("/api/wave").then(d=>{
+      if(state?.current?.key!==d.key)return;
+      waveData=d;
+      if(!seekTip.hidden)showSeekTip(bar,+seekTip.dataset.time)
+    }).catch(()=>{}).finally(()=>waveRequest=null)
+  }
+  if(!seekRequest&&(seekDoc?.key!==key||seekDoc.revision!==rev)){
+    seekRequest=api("/api/lyrics").then(d=>{
+      if(state?.current?.key!==d.key||d.revision!==state.lyricsRevision)return;
+      seekDoc=d;
+      if(!seekTip.hidden)showSeekTip(bar,+seekTip.dataset.time);
+    }).catch(()=>{}).finally(()=>seekRequest=null)
+  }
+}
+for(const bar of [$("seek"),$("wall-seek")]){
+  bar.addEventListener("input",()=>showSeekTip(bar,+bar.value));
+  bar.addEventListener("pointermove",e=>{
+    if(e.pointerType==="mouse"&&!seeking){
+      const r=bar.getBoundingClientRect();
+      showSeekTip(bar,(e.clientX-r.left)*bar.max/r.width)
+    }
+  });
+  for(const type of ["change","blur","pointerup","pointerleave","pointercancel"])
+    bar.addEventListener(type,()=>{if(type==="pointercancel")seeking=false;hideSeekTip()});
+}

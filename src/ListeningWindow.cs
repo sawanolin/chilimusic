@@ -73,6 +73,17 @@ internal sealed class ListeningWindow : DialogShell
                 Seat("电脑前",0),Seat("沙发",1),Seat("耳机",2));
             _stack.Children.Add(Card("播放输出",_level,_volume,buttons,exclusive,Hint("启用独占、独占启动或更换独占设备时，起始音量最高 10%。之后可手动调至 100%。")));
             _stack.Children.Add(room.Seat==2 ? Headphones(room) : Speaker(room.Speaker));
+            var preset=room.Presets[room.Seat];
+            var devices=_vm.Player.AudioDevices().Prepend(new AudioDevice("","保持当前设备")).ToList();
+            if (devices.All(d=>d.Name!=preset.Device)) devices.Add(new(preset.Device,preset.DeviceLabel+"（未连接）"));
+            var device=Combo(devices.Select(d=>d.Description),devices.FindIndex(d=>d.Name==preset.Device));
+            var view=Combo(PlayerViewModel.SeatViews,preset.View);
+            _stack.Children.Add(Card(PlayerViewModel.SeatNames[room.Seat]+" · 快捷切换",
+                Hint("输出设备"),device,Hint("播放界面"),view,
+                Button("保存位置偏好",()=>{
+                    _vm.BindSeat(devices[device.SelectedIndex],view.SelectedIndex);
+                    _message.Text="已保存，下次使用快捷切换时生效。";Refresh();
+                }),Hint("切换设备将恢复当前播放进度。耳机沿用所选档案和曲线。")));
             _stack.Children.Add(_message);
         }
         finally { _sync=false; }

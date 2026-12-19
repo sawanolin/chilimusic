@@ -76,6 +76,7 @@ public partial class MainWindow
     private void ClearSea()
     {
         _rendering = false;
+        StageLocate.Visibility=TideLocate.Visibility=Visibility.Collapsed;
         UpdateDrift();
         _pressed = _dragging = false;
         if (ActiveCanvas.IsMouseCaptured) ActiveCanvas.ReleaseMouseCapture();
@@ -204,6 +205,7 @@ public partial class MainWindow
         _wallGeneration++;
         _stride = StageActive ? StageWall.ActualWidth*1.5 : Sea.ActualHeight;
         _perPanel=StageActive ? 3 : TideTracks.Count>=8 && _stride>=440 ? 8 : TideTracks.Count>=6 ? 6 : TideTracks.Count>=4 ? 4 : 1;
+        UpdateLocateIndex();
         _pan = _offset * _stride / _perPanel;
         TideCount.Text=$"{TideTracks.Count} 首    ·    拖动浏览，单击播放";
         TidePause.Content=_paused ? "继续流动" : "暂停流动";
@@ -219,6 +221,39 @@ public partial class MainWindow
         [(0,0,2),(2,0,1),(2,1,1),(0,2,1),(1,2,1),(2,2,1)];
     private static readonly (int X,int Y,int Side)[] Four = [(0,0,1),(1,0,1),(0,1,1),(1,1,1)];
     private static readonly (int X,int Y,int Side)[] Single = [(0,0,1)];
+
+    private int _locateIndex=-1;
+    private void UpdateLocateIndex()
+    {
+        _locateIndex=-1;
+        if (StageActive || Vm.Current is not { } current) return;
+        for (int i=0;i<TideTracks.Count;i++)
+            if (TideTracks[i]==current || TideTracks[i].Id==current.Id) { _locateIndex=i; break; }
+    }
+    private double? CurrentCenter()
+    {
+        int index=StageActive ? Vm.Index : _locateIndex;
+        if (_perPanel==0 || index<0 || index>=TideTracks.Count) return null;
+        var cells=_perPanel switch { 3=>Triptych,8=>Mosaic,6=>Compact,4=>Four,_=>Single };
+        int units=_perPanel switch { 3=>3,8=>5,6=>3,4=>2,_=>1 };
+        var cell=cells[index%_perPanel];
+        return (index/_perPanel+((StageActive ? cell.Y : cell.X)+cell.Side*.5)/units)*_stride;
+    }
+    private double WallExtent => StageActive ? StageWall.ActualHeight : Sea.ActualWidth;
+    private void RefreshLocator()
+    {
+        var button=StageActive ? StageLocate : TideLocate;
+        bool far=CurrentCenter() is double x && Math.Abs(x-_pan-WallExtent*.5)>WallExtent*.42;
+        button.Visibility=far ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void LocateClick(object sender,RoutedEventArgs e)=>LocateCurrent();
+    internal void LocateCurrent()
+    {
+        if (!_rendering || CurrentCenter() is not double x) return;
+        _velocity=_remaining=0; _resume=Environment.TickCount64+4500;
+        _pan=x-WallExtent*.5;
+        PlacePanels();
+    }
 
     private void PlacePanels()
     {
@@ -279,6 +314,7 @@ public partial class MainWindow
             else transform.X=pair.Key*_stride-_pan;
         }
         _offset=_pan*_perPanel/_stride;
+        RefreshLocator();
     }
 
 

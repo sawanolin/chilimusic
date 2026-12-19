@@ -148,7 +148,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         Player.Volume = Settings.Volume; Player.Set("mute", Settings.Mute ? "yes" : "no");
         if (otherServer) { _browseHistory.Clear(); _browseForward.Clear(); Changed(nameof(CanGoForward)); _beforeSearch = null; Changed(nameof(CanGoBack)); Queue.Clear(); Index = -1; Results.Clear(); Library.Clear(); Cover = null; SaveQueue(); RefreshTrack(); }
         CancelPrepared(); Changed(nameof(Volume)); Changed(nameof(MuteText)); Changed(nameof(PlayGlyph)); Changed(nameof(ServerConfigured)); SaveSettings(); Theme.Apply(Settings.Theme); Theme.SetCoverAccent(Cover as System.Windows.Media.Imaging.BitmapSource, Settings.CoverAccent); Run(Offline.EnforceLimitAsync); SettingsChanged?.Invoke();
-        ApplyAudioProcessing(); ApplyLyricAppearance();
+        ApplyAudioProcessing(); ApplyLyricAppearance(); Changed(nameof(Room));
         if (!otherServer && active && Current != null && (outputChanged || connectionChanged)) { _restorePosition = position; Run(async () => { await PlayAsync(Index, true); if (paused) { Player.Pause(); Changed(nameof(PlayGlyph)); } }); }
         else PrepareNext();
     }

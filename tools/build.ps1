@@ -16,7 +16,24 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'README.md'),(Join-Path $projectR
 Copy-Item -LiteralPath (Join-Path $projectRoot 'licenses') -Destination $OutputDirectory -Recurse -Force
 $imageDirectory = Join-Path $OutputDirectory 'docs\images'
 New-Item -ItemType Directory -Path $imageDirectory -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\images\main-product.png'),(Join-Path $projectRoot 'docs\images\immersive-player.png'),(Join-Path $projectRoot 'docs\images\taskbar-playing.png'),(Join-Path $projectRoot 'docs\images\tray-menu.png'),(Join-Path $projectRoot 'docs\images\mini-player.png') -Destination $imageDirectory -Force
+$images = @(
+    'pool-table.webp',
+    'pool-rise.webp',
+    'pool.webp',
+    'main-product.webp',
+    'immersive-player.webp',
+    'album-wall.webp',
+    'phone-wall.webp',
+    'phone-table.webp',
+    'phone-pool.webp',
+    'phone-player.webp',
+    'mini-player.png',
+    'tray-menu.png',
+    'taskbar-playing.png'
+)
+foreach ($image in $images) {
+    Copy-Item -LiteralPath (Join-Path $projectRoot "docs\images\$image") -Destination $imageDirectory -Force
+}
 
 Copy-Item -LiteralPath (Join-Path $projectRoot '新版说明.md') -Destination $OutputDirectory
 $taskbarDirectory = Join-Path $OutputDirectory 'taskbar'

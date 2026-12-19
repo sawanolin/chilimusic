@@ -166,6 +166,106 @@ internal static class RemoteVerification
                             Check(Math.Abs(Alpha(r)-Alpha(r+1))<=6,"no sharp edge in cover fade");
                     }
                     Record("coverFade","PASS");
+                    Check(PlaybackSeekSlider.PreviewAt(vm,14).SequenceEqual(new[]{"0:14","山影落在水面上","我等一盏灯慢慢亮起来","暮色穿过河岸"}),"seek preview");
+                    using (var waveResponse=await Send("/api/wave"))
+                    {
+                        var data=JsonDocument.Parse(await waveResponse.Content.ReadAsStringAsync()).RootElement;
+                        Check(data.GetProperty("peaks").GetArrayLength()==128,"real waveform");
+                    }
+                    Record("preview","PASS");
+                    await Command(new {action="wall-locate"});
+                    Check(Math.Abs(main.WallPosition+main.StageWall.ActualHeight/2-main.StageWall.ActualWidth/2)<1,"locate");
+                    await Command(new {action="quick-seat",index=1,revision=vm.TuningRevision});
+                    Check(vm.Room.Seat==1 && vm.Player.Get("af").Contains("FL"),"quick seat");
+                    await Command(new {action="quick-seat",index=0,revision=vm.TuningRevision});
+                    Record("locateAndSeats","PASS");
+                    if (Environment.GetCommandLineArgs().Contains("--qa-pool"))
+                    {
+                        var wide=main.Width;
+                        var tall=main.Height;
+                        var longLyrics=Path.Combine(Store.Root,"long-stage.lrc");
+                        string firstLine="越过灯火渐渐熄灭的街道，我们沿着星光和海岸线，一直走到黎明升起的地方";
+                        string secondLine="Through the slowly fading city lights, we followed the shoreline until the sky turned gold again";
+                        await File.WriteAllTextAsync(longLyrics,$"[00:00.00]{firstLine}\n[00:12.00]{secondLine}");
+                        await vm.ImportLyricsAsync(longLyrics);
+                        await Task.Delay(850);
+                        foreach(var (w,h) in new[]{(900,610),(1200,800)})
+                        {
+                            main.Width=w; main.Height=h; await Task.Delay(450);
+                            main.UpdateLayout();
+                            Capture(main,"stage-wrap-"+w);
+                            var rows=UiVerification.FindAll<TextBlock>(main.StageLyrics).ToArray();
+                            Check(rows.Length==2 && rows[0].Text==firstLine && rows[1].Text==secondLine,"both full sentences");
+                            foreach(var row in rows)
+                            {
+                                var bounds=row.TransformToAncestor(main.StageLyrics).TransformBounds(new Rect(row.RenderSize));
+                                Check(row.TextWrapping==TextWrapping.Wrap && row.TextTrimming==TextTrimming.None &&
+                                    bounds.Width>0 && bounds.Height>0 && bounds.Top>=-1 && bounds.Bottom<=main.StageLyrics.ActualHeight+1 &&
+                                    bounds.Left>=-1 && bounds.Right<=main.StageLyrics.ActualWidth+1,"lyrics fully visible "+w);
+                            }
+                        }
+                        Record("longLyrics","PASS");
+                        main.Width=wide; main.Height=tall;
+                        await vm.ImportLyricsAsync(lyricFile);
+                        await Task.Delay(740);
+                        main.Activate();
+                        var start=vm.Position;
+                        var pool=(await Command(new {action="pool-open"})).GetProperty("wall").GetProperty("pool");
+                        int gen=pool.GetProperty("generation").GetInt32();
+                        for(int n=0;n<200 && main.PoolActive && main.PoolBrowser==null;n++) await Task.Delay(150);
+                        var web=main.PoolBrowser??throw new Exception("pool did not initialize");
+                        async Task Snapshot(string name)
+                        {
+                            using var stream=File.Create(Path.Combine(Store.Root,name+".png"));
+                            await web.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,stream);
+                        }
+                        await Task.Delay(1200);
+                        async Task<string> SceneStatus() => await web.ExecuteScriptAsync(
+                            "[document.visibilityState,innerWidth,innerHeight,document.querySelector('.display').width,document.querySelector('.depth input').value]");
+                        Record("poolStart",await SceneStatus());
+                        await Snapshot("pool-table"); Capture(main,"pool-shell");
+                        using(var art=await Send("/api/pool-art?index=0&generation="+gen))
+                            Check(art.IsSuccessStatusCode && (await art.Content.ReadAsStringAsync()).Contains("data:image/jpeg"),"pool sleeve");
+                        await Command(new {action="pool-frame",generation=gen,x=0,y=0,z=1,anchor=0,key="0,0",level=1,slow=false,still=false,sender=1});
+                        await Task.Delay(1380);await Snapshot("pool-rise");
+                        for(int n=0;n<55 && await web.ExecuteScriptAsync("document.querySelector('.depth input').valueAsNumber")!="1000";n++) await Task.Delay(160);
+                        Record("poolEnd",await SceneStatus());
+                        await Snapshot("pool-surface");
+                        Check(await web.ExecuteScriptAsync("document.querySelector('.depth input').valueAsNumber")=="1000","pool surface");
+                        Check(await web.ExecuteScriptAsync("document.querySelector('.song').textContent.length")=="2","pool title");
+                        Check(await web.ExecuteScriptAsync("document.querySelectorAll('#tidal-room button').length>0 && [...document.querySelectorAll('#tidal-room button')].filter(b=>b.offsetWidth).length===5")=="true","minimal pool controls");
+                        async Task ClickDisc()
+                        {
+                            var center=JsonDocument.Parse(await web.ExecuteScriptAsync("[innerWidth/2,innerHeight/2-52]")).RootElement;
+                            foreach (var type in new[]{"mousePressed","mouseReleased"})
+                                await web.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",JsonSerializer.Serialize(new {
+                                    type,x=center[0].GetDouble(),y=center[1].GetDouble(),button="left",clickCount=1 }));
+                        }
+                        await ClickDisc();
+                        await Task.Delay(1150); await Snapshot("pool-sink");
+                        for(int n=0;n<55 && await web.ExecuteScriptAsync("document.querySelector('.depth input').valueAsNumber")!="0";n++) await Task.Delay(160);
+                        Check(await web.ExecuteScriptAsync("document.querySelector('.depth input').valueAsNumber")=="0","pool sink");
+                        main.WindowState=WindowState.Minimized;
+                        await Task.Delay(650);
+                        main.WindowState=WindowState.Normal;
+                        main.Activate();
+                        await Task.Delay(650);
+                        await ClickDisc();
+                        for(int n=0;n<50 && await web.ExecuteScriptAsync("document.querySelector('.depth input').valueAsNumber")=="0";n++) await Task.Delay(150);
+                        Check(await web.ExecuteScriptAsync("document.querySelector('.depth input').valueAsNumber>0")=="true","pool restored after minimize");
+                        Record("poolRestore","PASS");
+                        Check(vm.Index==0 && vm.Player.IsPaused && Math.Abs(start-vm.Position)<.1,"preserve playback");
+                        await Command(new {action="pool-close"}); await Task.Delay(400);
+                        Check(main.WallActive,"back to wall");
+                        vm.BindSeat(new AudioDevice("","保持当前设备"),3);
+                        vm.QuickSeat(0);
+                        Check(main.PoolActive,"seat view");
+                        vm.BindSeat(new AudioDevice("","保持当前设备"),2);
+                        vm.QuickSeat(0);
+                        Check(!main.PoolActive && main.StageActive,"seat restores stage");
+                        vm.BindSeat(new AudioDevice("","保持当前设备"),0);
+                        Record("pool","PASS");
+                    }
                     app.Remote.ResetPairing();
                     Check(!main.StageActive, "pairing stop restores library");
                     long queueCount=vm.Queue.Count;

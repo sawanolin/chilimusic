@@ -12,7 +12,7 @@
     <AssemblyName>chilimusic</AssemblyName>
     <ApplicationIcon>Resources/player.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.4.2</Version>
+    <Version>1.4.3</Version>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <Product>chilimusic</Product>
     <Description>本地音乐、Navidrome 与网易云音乐播放器</Description>
@@ -20,6 +20,8 @@
     <Company>Chili</Company>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3650.58" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
     <!-- Use the portable QR renderer; the Windows variant pulls in an older System.Drawing runtime. -->
     <PackageDownload Include="QRCoder" Version="[1.6.0]" />
@@ -31,4 +33,10 @@
     <Resource Include="Resources/chilimusic.png" />
     <Resource Include="Resources/Fonts/*.ttf" Condition="'$(IncludeMiSans)' != 'false'" />
   </ItemGroup>
+  <Target Name="TrimBrowserPublish" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(RelativePath)').StartsWith('Microsoft.Web.WebView2.')) and '%(Extension)' == '.xml'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(RelativePath)' == 'runtimes\win-x64\native\WebView2Loader.dll'" />
+    </ItemGroup>
+  </Target>
 </Project>

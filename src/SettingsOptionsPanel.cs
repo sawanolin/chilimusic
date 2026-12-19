@@ -42,7 +42,6 @@ internal sealed class SettingsOptionsPanel
         _folders = new ListBox { ItemsSource = s.MusicFolders, MaxHeight = 160, MinHeight = 120 }; _status = UiFactory.Text("", 10);
         _pages["本地音乐目录"] = UiFactory.Card("本地音乐目录", UiFactory.ListWithEmptyState(_folders, "尚未添加音乐目录", "添加后自动扫描子目录并跟踪文件变化。"), UiFactory.Buttons(UiFactory.Button("添加目录", AddFolder), UiFactory.Button("重新扫描", () => vm.Run(vm.LocalLibrary.ScanAsync)), UiFactory.Button("移除目录", () => { if (_folders.SelectedItem is string path) { vm.LocalLibrary.RemoveFolder(path); _folders.Items.Refresh(); } })), _status);
     }
-    internal void SyncTaskbar(bool value) => _taskbar.IsChecked = value;
     private void AddFolder()
     {
         var picker = new Microsoft.Win32.OpenFolderDialog { Title = "选择音乐文件夹", Multiselect = false };

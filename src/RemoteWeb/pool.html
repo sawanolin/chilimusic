@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<style>html,body,#host{margin:0;height:100%;overflow:hidden;background:#061d2b}/*STYLE*/</style>
+</head><body><main id="host"></main>
+<script>window.addEventListener("error",e=>window.chrome.webview.postMessage({action:"error",line:e.lineno}));</script>
+<script>
+/*ENGINE*/
+const host=window.chrome.webview;
+const pending=new Map();
+const pool=createTidalRoom(document.querySelector('#host'),{
+ send:m=>host.postMessage(m),
+ art:(index,generation)=>new Promise((resolve,reject)=>{
+   const id=generation+':'+index;
+   const timeout=setTimeout(()=>{pending.delete(id);reject()},16000);
+   pending.set(id,d=>{clearTimeout(timeout);pending.delete(id);resolve(d)});
+   host.postMessage({action:'art',index,generation})
+ })
+});
+host.addEventListener('message',({data})=>{
+ if(data.state){pool.visible(data.visible);pool.update(data.state)}
+ else pending.get(data.generation+':'+data.index)?.(data.art)
+});
+host.postMessage({action:'ready'});
+</script></body></html>

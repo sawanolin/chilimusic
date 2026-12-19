@@ -1,0 +1,80 @@
+#tidal-room {
+  position:relative; height:100%; overflow:hidden; container-type:inline-size;
+  font:14px/1.45 MiSans,"Microsoft YaHei UI","PingFang SC",sans-serif;
+  --tint:190,230,235; color:#f6fbfa; background:#092535;
+  user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent;
+}
+#tidal-room * { box-sizing:border-box }
+#tidal-room [hidden] { display:none!important }
+#tidal-room .pool,#tidal-room .water,#tidal-room canvas,#tidal-room .shade {
+  position:absolute; inset:0; width:100%; height:100%; display:block;
+}
+#tidal-room .water { touch-action:none; cursor:grab; -webkit-touch-callout:none }
+#tidal-room .water:active { cursor:grabbing }
+#tidal-room .water:focus-visible { outline:2px solid #c6ffff; outline-offset:-4px }
+#tidal-room .spray,#tidal-room .shade,#tidal-room .now,#tidal-room .current-track { pointer-events:none }
+#tidal-room .shade {
+  background:linear-gradient(#03141ec9, #03141e40 11%, transparent 25%, transparent 59%, #04141f35 71%, #02121ecf 93%, #02121e);
+}
+#tidal-room button {
+  display:flex; align-items:center; justify-content:center; min-width:42px; min-height:42px;
+  padding:0 11px; border:0; border-radius:24px; appearance:none; background:transparent;
+  font:inherit; color:inherit; text-shadow:0 1px 7px #001726; cursor:pointer;
+  transition:background .2s,color .2s; touch-action:manipulation;
+}
+#tidal-room button:hover { background:#ffffff1f }
+#tidal-room button:focus-visible { outline:2px solid #c6ffff; outline-offset:1px }
+#tidal-room .pool-head {
+  position:absolute; inset:10px 162px auto 16px; display:flex; align-items:center;
+  gap:6px; z-index:2; pointer-events:none;
+}
+#tidal-room .pool-head>* { pointer-events:auto }
+#tidal-room [data-do=wall] { margin-right:auto }
+#tidal-room [data-do=locate] { font-size:13px; background:#07233466; backdrop-filter:blur(16px) }
+#tidal-room [data-do=more] { letter-spacing:3px; padding-right:8px }
+#tidal-room [data-do=more][aria-expanded=true] { background:#fff2 }
+#pool-options {
+  position:absolute; top:calc(100% + 5px); right:0; width:min(242px,90cqw);
+  max-height:calc(100dvh - 82px); overflow:auto; padding:7px; border-radius:18px;
+  background:#061d2de8; box-shadow:0 10px 36px #00121d4a;
+  backdrop-filter:blur(26px); -webkit-backdrop-filter:blur(26px);
+}
+#tidal-room #pool-options button { justify-content:space-between; padding:0 14px; width:100%; border-radius:12px }
+#tidal-room #pool-options [aria-pressed=true]::after { content:"✓"; color:rgb(var(--tint)) }
+#tidal-room .depth { display:flex; align-items:center; gap:12px; font-size:12px; color:#def0fa; margin:4px 12px }
+#tidal-room .depth span { flex:none }
+#tidal-room .depth input {
+  margin:0; padding:0; min-width:0; min-height:0; width:100%; height:40px;
+  appearance:none; background:transparent; cursor:ew-resize; touch-action:pan-y; --fraction:0%;
+}
+#tidal-room input::-webkit-slider-runnable-track {
+  height:3px; border-radius:4px; background:linear-gradient(to right,rgb(var(--tint)) var(--fraction),#cbe9f04a var(--fraction));
+}
+#tidal-room input::-webkit-slider-thumb { appearance:none; width:13px; height:13px; margin-top:-5px; border-radius:50%; background:white }
+#tidal-room input::-moz-range-track { height:3px; background:#cbe9f04a }
+#tidal-room input::-moz-range-thumb { width:13px; height:13px; background:white; border:none; border-radius:50% }
+#tidal-room .now,#tidal-room .current-track {
+  position:absolute; bottom:70px; left:6%; right:6%; text-align:center; text-shadow:0 2px 13px #00131bc7;
+}
+#tidal-room .now { opacity:0 }
+#tidal-room .song,#tidal-room .artist,#tidal-room .current-track { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+#tidal-room .current-track { font-size:15px; font-weight:500; letter-spacing:.04em }
+#tidal-room .song { font-size:clamp(21px,2.6cqw,30px); font-weight:550; letter-spacing:.08em }
+#tidal-room .artist { color:#e5f3f4; font-size:13px; letter-spacing:.08em; margin-top:3px }
+#tidal-room .verse:not(:empty) { margin:8px auto 0; font-size:16px; text-wrap:balance; overflow-wrap:anywhere }
+#tidal-room .transport {
+  position:absolute; left:50%; transform:translateX(-50%); bottom:10px;
+  display:flex; align-items:center; gap:14px;
+}
+#tidal-room .transport svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+#tidal-room [data-do=toggle] { width:46px; height:46px; color:#102d39; background:#f6fbfa }
+#tidal-room [data-do=toggle]:hover { background:#c9f3ef }
+#tidal-room [data-do=toggle] svg { fill:currentColor; stroke-width:1 }
+#pool-phone { min-height:0; overflow:hidden }
+#pool-phone #tidal-room .pool-head { right:10px; left:10px; top:calc(6px + env(safe-area-inset-top,0px)) }
+#pool-phone #tidal-room button { min-height:44px; font-size:13px }
+#pool-phone #pool-options { max-height:calc(100dvh - 240px - var(--safe)) }
+#pool-phone #tidal-room .transport,#pool-phone #tidal-room .current-track,
+#pool-phone #tidal-room .song,#pool-phone #tidal-room .artist,#pool-phone #tidal-room [data-do=library] { display:none }
+#pool-phone #tidal-room .now { bottom:22px }
+#pool-phone #tidal-room .verse { font-size:15px }

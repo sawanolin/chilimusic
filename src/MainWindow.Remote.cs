@@ -11,7 +11,7 @@ public partial class MainWindow
     private static readonly (int X,int Y,int Side)[] Triptych=[(0,0,2),(0,2,1),(1,2,1)];
     private Canvas ActiveCanvas => StageActive ? StageWall : Sea;
     private Canvas ActiveMist => StageActive ? StageMist : SeaMist;
-    internal bool StageActive => Stage?.Visibility==Visibility.Visible;
+    internal bool StageActive => Stage?.Visibility==Visibility.Visible || PoolActive;
     internal bool WallActive => StageActive && StageWall.IsVisible && _rendering && Vm.Queue.Count>0;
     private double _savedOffset;
     private bool _savedPaused;
@@ -39,13 +39,16 @@ public partial class MainWindow
     }
     private void StageQueueChanged(object? sender,System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
+        if (Vm.Queue.Count>0) StageHeading.Text=StageFromPhone ? "远程播放" : "专辑墙播放";
         _wallGeneration++; StageEmpty.Visibility=Vm.Queue.Count>0 ? Visibility.Collapsed : Visibility.Visible;
         _lastQueueIndex=-1;
+        if (PoolActive) { ResetPoolFrame(); return; }
         ClearSea(); ScheduleWall();
     }
     internal void SetStageActive(bool enabled, bool fromPhone=false)
     {
         if (enabled==StageActive) return;
+        if (!enabled) ClosePool(false);
         StageFromPhone=enabled && fromPhone;
         _layoutDelay.Stop(); ClearSea();
         if (enabled)
@@ -79,9 +82,11 @@ public partial class MainWindow
     private void StagePlayback(object? sender,EventArgs e)
     {
         if (!StageActive) return;
+        if (PoolActive) { UpdatePool(); return; }
         if (_lastQueueIndex!=Vm.Index)
         {
             _lastQueueIndex=Vm.Index;
+            if (_rendering) RefreshLocator();
             if (!_rendering) _offset=Math.Max(0,Vm.Index/3*3);
         }
         bool playing=Vm.MobileOutput ? Vm.MobilePlaying : !Vm.Player.IsIdle && !Vm.Player.IsPaused;
@@ -94,28 +99,68 @@ public partial class MainWindow
         if (_lastLines == (line,next)) return;
         _lastLines=(line,next);
         var length=TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 460 : 1);
-        foreach (StackPanel old in StageLyrics.Children.OfType<StackPanel>().ToArray())
+        foreach (Viewbox old in StageLyrics.Children.OfType<Viewbox>().ToArray())
         {
             var fade=new DoubleAnimation(0,length);
             fade.Completed+=(_,_)=>StageLyrics.Children.Remove(old);
             old.BeginAnimation(OpacityProperty,fade);
-            old.RenderTransform.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(-23,length));
+            old.RenderTransform.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(-9,length));
         }
         TextBlock Lyric(string text,double size,double opacity)=>new()
         {
             Text=text,FontSize=size,FontWeight=FontWeights.Medium,Opacity=opacity,
-            Margin=new Thickness(0,4,0,4),TextTrimming=TextTrimming.CharacterEllipsis,
-            TextAlignment=TextAlignment.Center,ToolTip=text
+            TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center,
+            LineHeight=size*1.44,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
+            ToolTip=text
         };
-        var pair=new StackPanel { VerticalAlignment=VerticalAlignment.Center,RenderTransform=new TranslateTransform(),
-            Children={Lyric(line,21,1),Lyric(next,17,.72)} };
+        // Wrap both sentences at the available width first. Only scale the pair
+        // down if the wrapped text would exceed the reserved lyric area.
+        var currentLine=Lyric(line,23,1);
+        var followingLine=Lyric(next,18,.72);
+        followingLine.Margin=new Thickness(0,10,0,0);
+        followingLine.Visibility=string.IsNullOrWhiteSpace(next) ? Visibility.Collapsed : Visibility.Visible;
+        var lines=new StackPanel { Children={ new BalancedLyric { Child=currentLine },new BalancedLyric { Child=followingLine } } };
+        lines.SetBinding(WidthProperty,new Binding(nameof(ActualWidth)) { Source=StageLyrics });
+        var pair=new Viewbox { Child=lines,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,
+            Margin=new Thickness(0,11,0,11),RenderTransform=new TranslateTransform() };
         StageLyrics.Children.Add(pair);
         pair.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,length));
-        pair.RenderTransform.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(20,0,length)
+        pair.RenderTransform.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(9,0,length)
             { EasingFunction=new CubicEase { EasingMode=EasingMode.EaseOut } });
     }
 
-    internal object MirroredWall=>new { active=WallActive, tones=StageBase.StageColors, generation=_wallGeneration, offset=_offset, paused=_paused, count=Vm.Queue.Count,cells=3 };
+    // Keep the number of lines, but share the words between them so the last
+    // line does not consist of just one or two characters on a large display.
+    private sealed class BalancedLyric : Decorator
+    {
+        private double _width;
+        protected override System.Windows.Size MeasureOverride(System.Windows.Size available)
+        {
+            Child.Measure(available);
+            var original=Child.DesiredSize;
+            _width=available.Width;
+            if (!double.IsFinite(_width) || Child is not TextBlock text || original.Height<=text.LineHeight+text.Margin.Top+1)
+                return original;
+            double low=0;
+            for(int i=0;i<8 && _width-low>4;i++)
+            {
+                double test=(low+_width)*.5;
+                Child.Measure(new System.Windows.Size(test,available.Height));
+                if (Child.DesiredSize.Height>original.Height+.5) low=test;
+                else _width=test;
+            }
+            Child.Measure(new System.Windows.Size(_width,available.Height));
+            return original;
+        }
+        protected override System.Windows.Size ArrangeOverride(System.Windows.Size size)
+        {
+            double width=Math.Min(_width,size.Width);
+            Child.Arrange(new Rect((size.Width-width)/2,0,width,size.Height));
+            return size;
+        }
+    }
+
+    internal object MirroredWall=>new { pool=PoolSnapshot, active=WallActive, tones=StageBase.StageColors, generation=_wallGeneration, offset=_offset, paused=_paused, count=Vm.Queue.Count,cells=3 };
     internal object WallSlice(int panel,Func<Track,object> song)
     {
         if (!WallActive || Math.Abs((double)panel)>1000000) throw new ArgumentException();

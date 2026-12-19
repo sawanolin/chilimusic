@@ -25,11 +25,12 @@ public partial class MainWindow : Window
         vm.BrowseArrived += _ => RefreshTide();
         vm.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName==nameof(vm.Current) && _rendering) { UpdateLocateIndex(); RefreshLocator(); }
             if (e.PropertyName == nameof(vm.Section)) { _manualWall=null; _listMode = false; if (StageActive) _savedOffset=0; else _offset=0; }
             if (e.PropertyName is nameof(vm.Section) or nameof(vm.IsBrowsing)) RefreshTide();
         };
         IsVisibleChanged += (_, _) => { if (StageActive) { if(IsVisible) ScheduleWall(); else ClearSea(); } else RefreshTide(); };
-        Closed += (_, _) => { vm.Api.Netease.AccountChanged -= AccountWallChanged; vm.FavoritesChanged -= AccountWallChanged; ClearSea(); _wallRequest?.Cancel(); };
+        Closed += (_, _) => { ClosePool(false); vm.Api.Netease.AccountChanged -= AccountWallChanged; vm.FavoritesChanged -= AccountWallChanged; ClearSea(); _wallRequest?.Cancel(); };
         SourceInitialized += (_, _) => AttachPreview();
         Loaded += (_, _) => ApplyGlass();
         StateChanged += (_, _) => UpdateDrift();

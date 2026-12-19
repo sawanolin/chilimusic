@@ -37,11 +37,29 @@ internal static class PlayerVerification
             Check(taskbar.Embedded, "embedded");
             Store.Write("hits.json",taskbar.HitDiagnostics());
             taskbar.CaptureDesktop(Path.Combine(Store.Root,"bar.png"));
-            app.ToggleTaskbar();
-            Check(!taskbar.Embedded && !Store.Read("config.json",new AppSettings()).TaskbarEnabled, "disabled");
-            app.ToggleTaskbar();
-            await Task.Delay(300);
-            Check(taskbar.Embedded && Store.Read("config.json",new AppSettings()).TaskbarEnabled, "enabled");
+            app.CaptureTrayMenu(Path.Combine(Store.Root,"tray-menu.png"));
+            var tray=Application.Current.Windows.OfType<TrayMenuWindow>().Single();
+            Check(!UiVerification.FindAll<CheckBox>(tray).Any(b=>b.Content as string=="任务栏播放器"),"no tray toggle");
+            async Task SaveTaskbar(bool enabled)
+            {
+                app.ShowSettings();
+                var window=Application.Current.Windows.OfType<SettingsWindow>().Single();
+                window.SettingsTabs.SelectedItem=window.SettingsTabs.Items.OfType<TabItem>().Single(t=>t.Header as string=="任务栏");
+                await Task.Delay(200);
+                window.UpdateLayout();
+                var toggle=UiVerification.FindAll<CheckBox>(window).Single(b=>b.Content as string=="启用任务栏播放器");
+                Check(toggle.IsChecked==vm.Settings.TaskbarEnabled,"initial state before "+enabled);
+                toggle.IsChecked=enabled;
+                UiVerification.Capture(window,Path.Combine(Store.Root,enabled ? "taskbar-on.png" : "taskbar-off.png"));
+                window.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(350);
+                Check(!window.IsVisible && taskbar.Embedded==enabled &&
+                    Store.Read("config.json",new AppSettings()).TaskbarEnabled==enabled,enabled ? "enabled" : "disabled");
+                app.ShowMain();
+            }
+            await SaveTaskbar(false);
+            await SaveTaskbar(true);
+            if (Environment.GetCommandLineArgs().Contains("--qa-taskbar-only")) return;
             await Test("download transfer", VerifyDownloadAsync);
             await Test("download queue", DownloadVerification.RunAsync);
             vm.CatalogSource = "netease";

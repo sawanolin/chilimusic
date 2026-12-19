@@ -9,6 +9,8 @@
     <meta name="theme-color" content="#EDF3F7" />
     <title>chilimusic · 手机遥控</title>
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/pool.css">
+    <script src="/pool.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -236,6 +238,11 @@
               value="80"
             /><output id="volume-value">80</output>
           </div>
+          <div class="quick-seats" aria-label="听音位置">
+            <button data-position="0">电脑前</button>
+            <button data-position="1">沙发</button>
+            <button data-position="2">耳机</button>
+          </div>
           <section class="card next-card">
             <div class="section-heading">
               <h2>接下来</h2>
@@ -287,6 +294,7 @@
           <button id="library-more" class="load-more" hidden>加载更多</button>
         </section>
         <section id="wall" class="page" hidden>
+          <div id="pool-phone" hidden></div>
           <div id="mosaic" aria-label="上下拖动专辑墙">
             <div id="strip"></div>
             <div id="wall-empty">
@@ -295,10 +303,17 @@
             </div>
             <div class="wall-head">
               <span id="wall-caption">远程播放</span
-              ><button id="wall-pause">暂停流动</button>
+              ><button id="pool-open">唱片池</button>
+              <button id="wall-locate">回到当前</button>
+              <button id="wall-pause">暂停流动</button>
             </div>
           </div>
           <div id="deck">
+            <div class="quick-seats" aria-label="听音位置">
+              <button data-position="0">电脑前</button>
+              <button data-position="1">沙发</button>
+              <button data-position="2">耳机</button>
+            </div>
             <div class="deck-line">
               <button class="icon" id="wall-queue" aria-label="播放队列">
                 <svg><use href="#icon-queue" /></svg>
@@ -480,5 +495,6 @@
     </main>
     <div id="toast" role="status" hidden></div>
     <audio id="audio" preload="metadata"></audio>
+  <div id="seek-preview" hidden><b></b><span></span><strong></strong><span></span><canvas width="256" height="32" hidden></canvas></div>
   </body>
 </html>

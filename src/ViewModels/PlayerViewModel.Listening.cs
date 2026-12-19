@@ -23,8 +23,16 @@ public sealed class SpeakerCorrection
     public bool Bypass { get; set; }
 }
 
+public sealed class SeatPreset
+{
+    public string Device { get; set; } = "";
+    public string DeviceLabel { get; set; } = "";
+    public int View { get; set; }
+}
+
 public sealed class ListeningRoom
 {
+    public SeatPreset[] Presets { get; set; } = [new(),new(),new()];
     public int Seat { get; set; }
     public int Profile { get; set; }
     public List<HeadphoneProfile> Profiles { get; set; } = [new()];
@@ -37,6 +45,8 @@ public sealed class ListeningRoom
         double.IsFinite(n) && n >= min && n <= max ? n : throw new ArgumentException("参数超出范围");
     internal void Validate()
     {
+        if (Presets is not { Length:3 } || Presets.Any(p=>p==null || p.View is <0 or >3 || p.Device==null))
+            Presets=[new(),new(),new()];
         Range(Seat,0,2); Range(Profiles.Count,1,32); Range(Profile,0,Profiles.Count-1);
         if (Speakers.Length != 2) throw new ArgumentException();
         foreach (var s in Speakers) { Range(s.Left ?? 0,0,12); Range(s.Right ?? 0,0,12); }
@@ -68,6 +78,38 @@ public sealed partial class PlayerViewModel
 {
     public ListeningRoom Room => Settings.Listening;
     internal int TuningRevision { get; private set; }
+    internal static readonly string[] SeatNames=["电脑前","沙发","耳机"];
+    internal static readonly string[] SeatViews=["保持当前界面","曲库","专辑墙","唱片池"];
+    internal string[] SeatTips => Enumerable.Range(0,3).Select(i=>{
+        var p=Room.Presets[i];
+        string audio=i==2 ? Room.Phones.Name+(Room.Phones.Bypass ? " · 旁路" : Room.Phones.UseB ? " · 曲线 B" : " · 曲线 A")
+            : Room.Speakers[i].Bypass ? "校正旁路" : Room.Speakers[i].Left==null && Room.Speakers[i].Right==null ? "未测量"
+            : $"低频削减 左 {Room.Speakers[i].Left??0:0.#} / 右 {Room.Speakers[i].Right??0:0.#} dB";
+        string device=p.Device.Length==0 ? "保持当前设备" : p.DeviceLabel;
+        return $"{SeatNames[i]} · {device} · {audio} · {SeatViews[p.View]}"+
+            (Settings.Exclusive && p.Device.Length>0 && p.Device!=Settings.AudioDevice ? " · 独占切换最高 10%" : "");
+    }).ToArray();
+    internal void QuickSeat(int index)
+    {
+        ListeningRoom.Range(index,0,2);
+        var device=Room.Presets[index].Device;
+        if (device.Length>0 && device!=Settings.AudioDevice)
+        {
+            if (!Player.AudioDevices().Any(d=>d.Name==device))
+                throw new ArgumentException("该位置的输出设备未连接，请在调音中重新绑定。");
+            var updated=JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(Settings))!;
+            updated.Listening.Seat=index;
+            UpdateSettings(updated,Password);
+        }
+        else Tune("seat",index:index);
+        if (Application.Current is App app) app.ApplySeatView(Room.Presets[index].View);
+    }
+    internal void BindSeat(AudioDevice device,int view)
+    {
+        ListeningRoom.Range(view,0,3);
+        Room.Presets[Room.Seat]=new() { Device=device.Name, DeviceLabel=device.Description, View=view };
+        TuningRevision++; SaveSettings(); Changed(nameof(Room));
+    }
     internal bool Measuring => _probe != null;
     private MpvPlayerService? _probe;
     private (HeadphoneProfile Profile, bool B, ListeningBand[] Bands)? _undo;
@@ -80,7 +122,9 @@ public sealed partial class PlayerViewModel
         void Remember() => _undo=(phones,phones.UseB,phones.Active.ToArray());
         switch (action)
         {
-            case "seat": ListeningRoom.Range(index,0,2); StopProbe(); room.Seat=index; break;
+            case "seat":
+                ListeningRoom.Range(index,0,2);
+                StopProbe(); room.Seat=index; break;
             case "exclusive":
                 if (Settings.Exclusive == (value==1)) return;
                 var copy = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(Settings))!;
@@ -113,7 +157,7 @@ public sealed partial class PlayerViewModel
                 room.Speaker.Left=value; room.Speaker.Right=gain; room.Speaker.Bypass=false; break;
             default: throw new ArgumentException();
         }
-        ApplyAudioProcessing(); TuningRevision++; SaveSettings();
+        ApplyAudioProcessing(); TuningRevision++; SaveSettings(); Changed(nameof(Room));
     }
 
     internal static void WriteProbe(Stream stream)

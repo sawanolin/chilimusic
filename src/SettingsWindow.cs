@@ -25,7 +25,6 @@ public partial class SettingsWindow : Window
         Closed += (_,_)=>vm.SettingsChanged -= SyncOutput;
     }
     private void CloseClick(object sender, RoutedEventArgs e) => Close();
-    internal void SyncTaskbar(bool value) => _options.SyncTaskbar(value);
     internal void SelectPage(int index) => SettingsTabs.SelectedIndex = index;
     private async void TestClick(object sender, RoutedEventArgs e) => await TestOrSave(false);
     private async void SaveClick(object sender, RoutedEventArgs e) => await TestOrSave(true);

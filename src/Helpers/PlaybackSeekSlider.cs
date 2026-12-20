@@ -75,7 +75,7 @@ public sealed class PlaybackSeekSlider : Slider
             stack.Children.Insert(1,_wave);
             _tip=new Popup { PlacementTarget=this,Placement=PlacementMode.Relative,AllowsTransparency=true,
                 Focusable=false,StaysOpen=true,IsHitTestVisible=false,
-                Child=new Border { Background=new SolidColorBrush(Color.FromArgb(239,23,32,43)),CornerRadius=new CornerRadius(13),
+                Child=new Border { Background=new SolidColorBrush(Color.FromArgb(239,23,32,43)),CornerRadius=UiCorners.Standard,
                     Padding=new Thickness(15,8,15,8),Child=stack,IsHitTestVisible=false } };
         }
         var track=Template.FindName("PART_Track",this) as System.Windows.Controls.Primitives.Track;

@@ -56,7 +56,7 @@ public partial class MainWindow
             var row = new DockPanel { Margin = new(8,0,6,9) };
             panel.Children.Add(row);
             var open = new Button { Content = "查看全部  ›", Height = 29, FontSize = 12, Padding = new(10,0,10,0),
-                Background = Brushes.Transparent, BorderThickness = new(0) };
+                BorderThickness = new(0) };
             open.Click += (_, _) =>
             {
                 if (Vm.IsNeteaseCatalog && name != "推荐歌单" && !Vm.Api.Netease.LoggedIn) Host.ShowNetease();
@@ -86,7 +86,7 @@ public partial class MainWindow
         if (Vm.IsNeteaseCatalog && !picks && !Vm.Api.Netease.LoggedIn)
         {
             var login = new Button { Content = name == "每日推荐" ? "登录后查看今天为你挑选的歌曲   ›" : "登录后同步红心歌曲   ›",
-                Height = 45, Margin = new(8,1,8,3), Background = Brushes.Transparent, BorderThickness = new(0) };
+                Height = 45, Margin = new(8,1,8,3), BorderThickness = new(0) };
             login.Click += NeteaseClick;
             body.Content = login;
             return;
@@ -154,7 +154,7 @@ public partial class MainWindow
         var tile = new Button { Content = stack, Style = (Style)FindResource("WallTile"), ToolTip = title };
         System.Windows.Automation.AutomationProperties.SetName(tile, title);
         tile.Click += (_, _) => Vm.Run(action);
-        var frame = new Border { CornerRadius = new(14), Height = 108, Margin = new(0,0,0,8) };
+        var frame = new Border { CornerRadius = UiCorners.Standard, Height = 108, Margin = new(0,0,0,8) };
         frame.SetResourceReference(BackgroundProperty, "SubtleBrush");
         frame.SizeChanged += (_, _) => frame.Height = Math.Max(1, frame.ActualWidth);
         stack.Children.Add(frame);

@@ -14,7 +14,15 @@ public sealed class RelayCommand(Action action) : ICommand
 public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposable
 {
     public event PropertyChangedEventHandler? PropertyChanged;
-    public void Changed([CallerMemberName] string? name = null) { PropertyChanged?.Invoke(this, new(name)); if (name == nameof(PlayGlyph)) { PropertyChanged?.Invoke(this, new(nameof(PlayIcon))); Changed(nameof(IsProgressMoving)); } if (name == nameof(Position)) PropertyChanged?.Invoke(this, new(nameof(PositionText))); if (name == nameof(Duration)) PropertyChanged?.Invoke(this, new(nameof(DurationText))); }
+    public void Changed([CallerMemberName] string? name = null)
+    {
+        PropertyChanged?.Invoke(this, new(name));
+        if (name == nameof(PlayGlyph)) { Changed(nameof(PlayIcon)); Changed(nameof(IsProgressMoving)); }
+        if (name == nameof(Position)) Changed(nameof(PositionText));
+        if (name == nameof(Duration)) Changed(nameof(DurationText));
+        if (name is nameof(MuteText) or nameof(Volume)) Changed(nameof(VolumeIcon));
+        if (name == nameof(ModeIcon)) Changed(nameof(IsShuffle));
+    }
     public AppSettings Settings { get; }
     public MusicApiClient Api { get; }
     public string CatalogSource { get => Settings.CatalogSource; set { value = value is "netease" or "local" ? value : "navidrome"; if (value == Settings.CatalogSource) return; Settings.CatalogSource = value; SaveSettings(); Changed(); Changed(nameof(IsNeteaseCatalog)); Changed(nameof(IsLocalCatalog)); Changed(nameof(HasDiscovery)); Changed(nameof(ServerConfigured)); Changed(nameof(CatalogName)); _beforeSearch = null; _browseHistory.Clear(); _browseForward.Clear(); Changed(nameof(CanGoForward)); Changed(nameof(CanGoBack)); Run(() => BrowseAsync(IsLocalCatalog ? "本地音乐" : "发现音乐", remember: false)); } }
@@ -27,7 +35,21 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     public MediaSessionService? Media { get; set; }
     public PlaybackQueue Queue { get; } = [];
     public ObservableCollection<Track> Results { get; } = [];
-    public ObservableCollection<LibraryItem> Library { get; } = [];
+    // A collection reset lets the virtualized grid rebuild once for a whole catalog.
+    private sealed class LibraryItems : ObservableCollection<LibraryItem>
+    {
+        public void Append(IReadOnlyList<LibraryItem> items)
+        {
+            if (items.Count == 0) return;
+            CheckReentrancy();
+            foreach (var item in items) Items.Add(item);
+            OnPropertyChanged(new(nameof(Count)));
+            OnPropertyChanged(new("Item[]"));
+            OnCollectionChanged(new(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+        }
+    }
+    private readonly LibraryItems _library = new();
+    public ObservableCollection<LibraryItem> Library => _library;
     public int Index { get; private set; } = -1;
     public Track? Current => Index >= 0 && Index < Queue.Count ? Queue[Index] : null;
     public string Title => Current?.Title ?? "尚未播放";
@@ -64,7 +86,15 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     public string ModeIcon => Settings.Mode switch { PlayMode.Shuffle => "\uE8B1", PlayMode.RepeatOne => "\uE8ED", PlayMode.RepeatAll => "\uE8EE", _ => "\uE72A" };
     public string ModeText => Settings.Mode switch { PlayMode.RepeatAll => "列表循环", PlayMode.RepeatOne => "单曲循环", PlayMode.Shuffle => "随机播放", _ => "顺序播放" };
     public double Volume { get => Settings.Volume; set { Settings.Volume = Math.Clamp(value, 0, 100); Player.Volume = Settings.Volume; Changed(); SaveSettingsSoon(); } }
-    public string MuteText => Settings.Mute ? "静音" : "音量";
+    public bool IsShuffle => Settings.Mode == PlayMode.Shuffle;
+    public string MuteText => Settings.Mute ? "取消静音" : "静音";
+    public string VolumeIcon => Settings.Mute ? "\uE74F" : Volume switch
+    {
+        <= 0 => "\uE992",
+        < 34 => "\uE993",
+        < 67 => "\uE994",
+        _ => "\uE995"
+    };
     public string Password { get; private set; }
     public ICommand ToggleCommand { get; }
     public ICommand NextCommand { get; }
@@ -91,7 +121,14 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         Api.Netease.AccountChanged += OnNeteaseAccountChanged;
         Offline.CacheExtrasAsync = async (track, ct) => { await Covers.GetPathAsync(track.CoverArt, Settings.CoverCacheMb, ct); await Lyrics.LoadAsync(track, ct); };
         var saved = Store.Read("queue.json", new QueueState()); foreach (var track in saved.Tracks) Queue.Add(track);
-        Index = saved.Index >= 0 && saved.Index < Queue.Count ? saved.Index : -1; _restorePosition = saved.Position;
+        Index = saved.Index >= 0 && saved.Index < Queue.Count ? saved.Index : -1;
+        if (Current is { } selected)
+        {
+            // Saving an idle session must not erase the previous listening position.
+            // Populate the UI and the next playback request from the same value.
+            Duration = Math.Max(0, selected.Duration);
+            Position = _restorePosition = BoundPosition(saved.Position);
+        }
         _order.Restore(Queue.Count, saved); if (_order.Cursor < 0 && Index >= 0) _order.Record(Index);
         Queue.CollectionChanged += (_, e) =>
         {
@@ -118,7 +155,9 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         _saveTimer.Interval = TimeSpan.FromSeconds(1); _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveSettings(); };
         Player.Loaded += () => { int generation = _generation; _dispatcher.BeginInvoke(() => { if (!_disposed && generation == _generation) Run(OnLoadedAsync); }); };
         Player.Ended += code => { int generation = _generation; _dispatcher.BeginInvoke(() => { if (_disposed || generation != _generation) return; if (code == 0) { if (_stopAfterCurrent) { CancelSleep(); Stop(); } else if (_preparedIndex < 0) Run(() => NextAsync(true)); } else Run(RecoverDeviceOrNetworkAsync); }); };
-        if (Current is { } restored) Run(() => LoadLyricsAsync(restored, _generation, _playCts.Token));
+        if (Current is { } restored)
+            Run(() => restored.IsLocal ? LoadExtrasAsync(restored, _generation, _playCts.Token, updateMedia: false)
+                : LoadLyricsAsync(restored, _generation, _playCts.Token));
         _sleepTimer.Interval = TimeSpan.FromSeconds(1); _sleepTimer.Tick += SleepTick;
     }
     public async Task ConnectAsync() { Status = $"正在连接 {Api.SourceName}…"; var version = await Api.PingAsync(); Status = $"已连接 · {version}"; Store.Log("INFO", $"{Api.SourceName} 连接成功"); }
@@ -147,7 +186,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         Player.Set("audio-device", Settings.AudioDevice); Player.Set("replaygain", Settings.ReplayGain); Player.Set("replaygain-preamp", Settings.ReplayGainPreamp.ToString(System.Globalization.CultureInfo.InvariantCulture)); Player.Set("prefetch-playlist", Settings.PrefetchNext ? "yes" : "no");
         Player.Volume = Settings.Volume; Player.Set("mute", Settings.Mute ? "yes" : "no");
         if (otherServer) { _browseHistory.Clear(); _browseForward.Clear(); Changed(nameof(CanGoForward)); _beforeSearch = null; Changed(nameof(CanGoBack)); Queue.Clear(); Index = -1; Results.Clear(); Library.Clear(); Cover = null; SaveQueue(); RefreshTrack(); }
-        CancelPrepared(); Changed(nameof(Volume)); Changed(nameof(MuteText)); Changed(nameof(PlayGlyph)); Changed(nameof(ServerConfigured)); SaveSettings(); Theme.Apply(Settings.Theme); Theme.SetCoverAccent(Cover as System.Windows.Media.Imaging.BitmapSource, Settings.CoverAccent); Run(Offline.EnforceLimitAsync); SettingsChanged?.Invoke();
+        CancelPrepared(); Changed(nameof(Volume)); Changed(nameof(MuteText)); Changed(nameof(PlayGlyph)); Changed(nameof(ServerConfigured)); SaveSettings(); Theme.Apply(Settings.Theme, Settings.GradientStrength); Theme.SetCoverAccent(Cover as System.Windows.Media.Imaging.BitmapSource, Settings.CoverAccent); Run(Offline.EnforceLimitAsync); SettingsChanged?.Invoke();
         ApplyAudioProcessing(); ApplyLyricAppearance(); Changed(nameof(Room));
         if (!otherServer && active && Current != null && (outputChanged || connectionChanged)) { _restorePosition = position; Run(async () => { await PlayAsync(Index, true); if (paused) { Player.Pause(); Changed(nameof(PlayGlyph)); } }); }
         else PrepareNext();
@@ -163,11 +202,14 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         ClearPlaybackFailure();
         CancelPrepared(); _order.Record(index);
         _playCts.Cancel(); _playCts.Dispose(); _playCts = new(); var ct = _playCts.Token; var generation = ++_generation;
-        Player.Stop(); _timer.Stop(); _loaded = false; _reconnecting = false; _recoveryLoad = false; Index = index; Position = 0; Duration = Current!.Duration; Changed(nameof(Duration));
+        Player.Stop(); _timer.Stop(); _loaded = false; _reconnecting = false; _recoveryLoad = false; Index = index;
+        Duration = Current!.Duration;
+        Position = _restorePosition = resume ? BoundPosition(_restorePosition) : 0;
+        Changed(nameof(Duration));
         _listened = 0; _submitted = false; _mobileHistoryStarted = false; Cover = null; _coverPath = null; Quality = "正在加载"; AudioInfo = ""; _responseType = null; ClearLyrics(); RefreshTrack(); SaveQueue();
         var track = Current; if (!resume) _recoveryAttempts = 0; Status = $"正在加载 · {track.Title}";
         Offline.ProtectedPath = null;
-        if (MobileOutput) { SeekRevision++; Position = resume ? _restorePosition : 0; _restorePosition = 0; MobilePlaying = true; Quality = "手机播放"; Status = "正在手机播放"; RefreshTrack(); SaveQueue(); _ = LoadExtrasAsync(track, generation, ct); return; }
+        if (MobileOutput) { SeekRevision++; _restorePosition = 0; MobilePlaying = true; Quality = "手机播放"; Status = "正在手机播放"; RefreshTrack(); SaveQueue(); _ = LoadExtrasAsync(track, generation, ct); return; }
         try
         {
         if (track.IsLocal) { if (!File.Exists(track.LocalPath)) throw new ApiException("找不到音乐文件，请重新打开。"); Player.LoadSegment(track.LocalPath!, track.StartOffset, track.EndOffset, resume ? _restorePosition : 0); }
@@ -177,7 +219,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         _ = LoadExtrasAsync(track, generation, ct);
         await Task.CompletedTask;
     }
-    private async Task LoadExtrasAsync(Track track, int generation, CancellationToken ct)
+    private async Task LoadExtrasAsync(Track track, int generation, CancellationToken ct, bool updateMedia = true)
     {
         Run(() => LoadLyricsAsync(track, generation, ct));
         try
@@ -190,7 +232,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
                 return decoded;
             }, ct);
             if (generation != _generation || ct.IsCancellationRequested) return; _coverPath = path; Cover = image;
-            if (Media != null) await Media.UpdateAsync(track, path);
+            if (updateMedia && Media != null) await Media.UpdateAsync(track, path);
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { Store.Log("WARNING", $"封面或媒体信息更新失败 {e.GetType().Name}"); }
@@ -251,7 +293,23 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         else if (Player.IsPaused) Player.Resume(); else Player.Pause(); Changed(nameof(PlayGlyph)); Media?.Status(Player.IsIdle, Player.IsPaused);
     }
     public void Stop() { StopProbe(); if (MobileOutput) SeekRevision++; MobilePlaying = false; CancelPrepared(); _playCts.Cancel(); _loaded = false; _reconnecting = false; _timer.Stop(); Player.Stop(); Position = 0; _restorePosition = 0; Offline.ProtectedPath = null; Changed(nameof(PlayGlyph)); Media?.Status(true, false); Status = "已停止"; SaveQueue(); }
-    public void Seek(double position) { SeekRevision++; if (MobileOutput) { Position = Math.Clamp(position, 0, Duration); UpdateLyricPosition(); SaveQueue(); } else if (!Player.IsIdle) { Player.Seek(position + (Current?.StartOffset ?? 0)); Position = position; UpdateLyricPosition(); SaveQueue(); } }
+    private double BoundPosition(double position) => !double.IsFinite(position) ? 0 :
+        Duration > 0 ? Math.Clamp(position, 0, Duration) : Math.Max(0, position);
+
+    public void Seek(double position)
+    {
+        if (Current is not { } track || !double.IsFinite(position)) return;
+        SeekRevision++;
+        position = BoundPosition(position);
+        if (!MobileOutput)
+        {
+            if (Player.IsIdle) _restorePosition = position;
+            else Player.Seek(position + track.StartOffset);
+        }
+        Position = position;
+        UpdateLyricPosition();
+        SaveQueue();
+    }
     public async Task NextAsync(bool automatic)
     {
         if (automatic && _stopAfterCurrent) { CancelSleep(); Stop(); return; }
@@ -260,7 +318,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
         if (next < 0) { Stop(); Status = "队列播放完毕"; return; }
         await PlayAsync(next);
     }
-    public Task PreviousAsync() { int previous = _order.Previous(); return PlayAsync(previous >= 0 ? previous : Math.Max(0, Index - 1)); }
+    public Task PreviousAsync() { int previous = _order.Previous(Settings.Mode); return PlayAsync(previous >= 0 ? previous : Math.Max(0, Index - 1)); }
     public IReadOnlyList<int> UpcomingIndices(int maximum = 3) => _order.Upcoming(Index, Settings.Mode, maximum);
     public void CycleMode() { Settings.Mode = (PlayMode)(((int)Settings.Mode + 1) % 4); Changed(nameof(ModeText)); Changed(nameof(ModeIcon)); SaveSettings(); PrepareNext(); }
     public void ToggleMute() { StopProbe(); Settings.Mute = !Settings.Mute; Player.Set("mute", Settings.Mute ? "yes" : "no"); Changed(nameof(MuteText)); SaveSettings(); }

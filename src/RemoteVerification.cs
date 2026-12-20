@@ -78,11 +78,17 @@ internal static class RemoteVerification
                 {
                     Check(small.Frame.Clip is RectangleGeometry c && c.RadiusX==small.FrameEdge.CornerRadius.TopLeft,"mini corner clip");
                 }
+                else if (window is DesktopLyricsWindow)
+                {
+                    Check(window.AllowsTransparency && window.Background is SolidColorBrush { Color.A: 0 } &&
+                        window.Content is Grid { ActualWidth: > 0, ActualHeight: > 0 } lyrics && lyrics.RowDefinitions.Count == 3,
+                        "transparent desktop lyric surface " + name);
+                }
                 else
                 {
                     Check(window.Content is Border, "window surface " + name);
                     var surface=(Border)window.Content;
-                    double radius=window is MainWindow ? 18 : 10;
+                    const double radius = 10;
                     Check(surface.CornerRadius.TopLeft==radius && surface.CornerRadius.BottomRight==radius,"window radius "+name);
                     Check(surface.Child is FrameworkElement content && content.Clip is RectangleGeometry clip &&
                         clip.RadiusX==radius-surface.BorderThickness.Left && Math.Abs(clip.Rect.Width-content.ActualWidth)<1,"window inner clipping "+name);
@@ -405,5 +411,6 @@ internal static class RemoteVerification
             Record("complete", DateTime.UtcNow.ToString("O"));
         }
         catch (Exception error) { Record("failure", error.ToString()); if (Environment.GetCommandLineArgs().Contains("--qa-link")) app.Exit(); Store.Log("ERROR", "手机遥控验证失败 " + error.GetType().Name); }
+        finally { if (Environment.GetCommandLineArgs().Contains("--qa-remote-check")) app.Exit(); }
     }
 }

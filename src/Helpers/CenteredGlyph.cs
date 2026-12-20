@@ -14,6 +14,10 @@ public sealed class CenteredGlyph : System.Windows.Controls.Control
     public CenteredGlyph() { Focusable = false; IsHitTestVisible = false; }
     protected override System.Windows.Size MeasureOverride(System.Windows.Size constraint) => new(FontSize, FontSize);
 
+    // The broad left edge gives a triangle more weight there than at the tip.
+    // Shift the mark slightly right to balance its visual weight.
+    internal const double PlayShift = .105;
+
     protected override void OnRender(DrawingContext drawing)
     {
         if (string.IsNullOrEmpty(Text)) return;
@@ -35,7 +39,8 @@ public sealed class CenteredGlyph : System.Windows.Controls.Control
         }
         var bounds = ink.Bounds;
         if (bounds.IsEmpty) return;
-        drawing.PushTransform(new TranslateTransform((ActualWidth - bounds.Width) / 2 - bounds.X,
+        double opticalX = Text == "\uE768" ? bounds.Width * PlayShift : 0;
+        drawing.PushTransform(new TranslateTransform((ActualWidth - bounds.Width) / 2 - bounds.X + opticalX,
                                                      (ActualHeight - bounds.Height) / 2 - bounds.Y));
         drawing.DrawGeometry(Foreground, null, ink);
         drawing.Pop();

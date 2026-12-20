@@ -35,7 +35,7 @@ internal sealed class DesktopLyricsWindow : Window
         _root.RowDefinitions.Add(new() { Height = new GridLength(36) });
         _root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         _root.RowDefinitions.Add(new() { Height = new GridLength(18) });
-        _toolbar = new Border { HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 0, 4, 0), Visibility = Visibility.Hidden };
+        _toolbar = new Border { HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = UiCorners.Standard, Padding = new Thickness(4, 0, 4, 0), Visibility = Visibility.Hidden };
         _toolbar.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
         var controls = new StackPanel { Orientation = Orientation.Horizontal };
         Button Control(string text, Action action, string tooltip)

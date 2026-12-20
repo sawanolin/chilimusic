@@ -1,13 +1,13 @@
 <div align="center">
-  <img src="https://raw.githubusercontent.com/sawanolin/chilimusic/v1.4.3/src/Resources/chilimusic.png" alt="" width="92">
+  <img src="https://raw.githubusercontent.com/sawanolin/chilimusic/v1.4.4/src/Resources/chilimusic.png" alt="" width="92">
   <h1>chilimusic</h1>
   <p><strong>把喜欢的音乐，铺成一桌唱片。</strong></p>
   <p>一款 Windows 桌面播放器，连接本地音乐、Navidrome 私人曲库和网易云音乐。</p>
   <p>
-    <a href="https://github.com/sawanolin/chilimusic/releases/download/v1.4.3/chilimusic-1.4.3-setup-x64.exe"><img alt="下载 Windows x64 安装包" src="https://img.shields.io/badge/Windows_x64-%E4%B8%8B%E8%BD%BD_1.4.3-237A86?style=for-the-badge&amp;labelColor=172A40"></a>
+    <a href="https://github.com/sawanolin/chilimusic/releases/download/v1.4.4/chilimusic-1.4.4-setup-x64.exe"><img alt="下载 Windows x64 安装包" src="https://img.shields.io/badge/Windows_x64-%E4%B8%8B%E8%BD%BD_1.4.4-237A86?style=for-the-badge&amp;labelColor=172A40"></a>
   </p>
   <p>
-    <a href="https://github.com/sawanolin/chilimusic/releases/tag/v1.4.3">版本说明</a>　·　
+    <a href="https://github.com/sawanolin/chilimusic/releases/tag/v1.4.4">版本说明</a>　·　
     <a href="新版说明.md">使用指南</a>　·　
     <a href="#安装与更新">安装与更新</a>　·　
     <a href="https://github.com/sawanolin/chilimusic/issues">反馈问题</a>
@@ -47,7 +47,8 @@
 </p>
 
 - **唱片歌词**　点击播放栏封面，展开黑胶和同步歌词。双击歌词跳到那一句，也可以匹配版本、查看翻译或微调时间。
-- **专辑墙**　按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> 打开。左边上下翻阅封面，右边跟随当前唱片换色。按 <kbd>Esc</kbd> 回到曲库。
+- **专辑墙**　按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> 打开。左边上下翻阅封面，右边跟随当前唱片换色。左下角可调节音量或静音。按 <kbd>Esc</kbd> 回到曲库。
+- **跟随封面**　在设置的「常规」页选择「跟随封面」，主题色随切歌平滑过渡。可单独调整背景渐变强度。
 - **进度预览**　把鼠标移到进度条上，先看目标时间和对应歌词。可解码且不超过 20 分钟的本地文件和 Navidrome 离线曲目还会显示波形。
 
 ## 在沙发上，用手机翻唱片
@@ -83,7 +84,7 @@
 
 ## 安装与更新
 
-1. 下载 [chilimusic 1.4.3 安装包](https://github.com/sawanolin/chilimusic/releases/download/v1.4.3/chilimusic-1.4.3-setup-x64.exe)（[SHA256 校验值](https://github.com/sawanolin/chilimusic/releases/download/v1.4.3/SHA256SUMS.txt)）。支持 Windows 10 2004 及以上版本和 Windows 11，均为 x64。
+1. 下载 [chilimusic 1.4.4 安装包](https://github.com/sawanolin/chilimusic/releases/download/v1.4.4/chilimusic-1.4.4-setup-x64.exe)（[SHA256 校验值](https://github.com/sawanolin/chilimusic/releases/download/v1.4.4/SHA256SUMS.txt)）。支持 Windows 10 2004 及以上版本和 Windows 11，均为 x64。
 2. 运行安装程序。如果提示缺少运行时，请安装 [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。电脑端唱片池还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 3. 从旧版更新时直接覆盖安装，保留曲库、账号设置和队列。第一次使用可以按 <kbd>Ctrl</kbd> + <kbd>O</kbd> 打开音乐文件。
 

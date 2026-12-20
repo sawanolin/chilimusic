@@ -1,14 +1,12 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Media;
 using System.ComponentModel;
 
 namespace ChiliMusic;
 
 public sealed class SeatSwitch : UniformGrid
 {
-    public bool Light { get; set; }
     private PlayerViewModel? _vm;
     public SeatSwitch()
     {
@@ -16,7 +14,7 @@ public sealed class SeatSwitch : UniformGrid
         for(int i=0;i<3;i++)
         {
             int index=i;
-            var button=new Button { Content=PlayerViewModel.SeatNames[i],Padding=new Thickness(0),Margin=new Thickness(0),
+            var button=new Button { Content=PlayerViewModel.SeatNames[i],Padding=new Thickness(0),Margin=new Thickness(1,0,1,0),
                 Height=20,FontSize=11,BorderThickness=new Thickness(0) };
             button.Click+=(_,_)=>{
                 try { _vm?.QuickSeat(index); }
@@ -44,10 +42,8 @@ public sealed class SeatSwitch : UniformGrid
             var b=(Button)Children[i]; bool selected=_vm.Room.Seat==i;
             b.ToolTip=tips[i]+(_vm.MobileOutput ? " · 仅影响电脑输出" : "");
             b.FontWeight=selected ? FontWeights.Bold : FontWeights.Normal;
-            if (Light) b.Foreground=selected ? Brushes.Aquamarine : Brushes.White;
-            else b.SetResourceReference(Button.ForegroundProperty,selected ? "AccentBrush" : "TextBrush");
-            b.Background=selected ? new SolidColorBrush(Color.FromArgb(42,125,165,174)) : Brushes.Transparent;
-            b.Opacity=selected ? 1 : .8;
+            b.SetResourceReference(Button.ForegroundProperty, "TextBrush");
+            System.Windows.Automation.AutomationProperties.SetName(b, $"{b.Content}{(selected ? "，当前听音位置" : "")}");
         }
     }
 }

@@ -25,7 +25,7 @@ internal sealed class NeteaseAccountWindow : DialogShell
         _account.FontWeight = FontWeights.SemiBold;
         _login = UiFactory.Button("扫码登录", () => _ = GenerateAsync(), true); _remove = UiFactory.Button("移除本机账号", Remove);
         panel.Children.Add(UiFactory.Card("账号", _account, UiFactory.Buttons(_login, _remove)));
-        var qrBox = new Border { Padding = new Thickness(10), Background = Brushes.White, CornerRadius = new CornerRadius(14), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 8), Child = _qr };
+        var qrBox = new Border { Padding = new Thickness(10), Background = Brushes.White, CornerRadius = UiCorners.Standard, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 8), Child = _qr };
         _status.TextAlignment = TextAlignment.Center;
         _qrCard = UiFactory.Card("用网易云音乐 App 扫码", qrBox, _status); panel.Children.Add(_qrCard);
         var levels = new[] { "auto", "standard", "higher", "exhigh", "lossless", "hires" };

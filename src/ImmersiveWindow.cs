@@ -44,7 +44,7 @@ internal sealed class ImmersiveWindow : Window
         DataContext = vm; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; WindowStartupLocation = WindowStartupLocation.CenterScreen; ResizeMode = ResizeMode.CanResize;
         SetResourceReference(ForegroundProperty, "TextBrush"); SetResourceReference(FontFamilyProperty, "AppFont");
         WindowChrome.SetWindowChrome(this, new() { CaptionHeight = 44, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false });
-        var frame = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1) }; frame.SetResourceReference(Border.BackgroundProperty, "BackgroundBrush"); frame.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+        var frame = new Border { CornerRadius = UiCorners.Standard, BorderThickness = new Thickness(1) }; frame.SetResourceReference(Border.BackgroundProperty, "BackgroundBrush"); frame.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
         var root = new Grid { ClipToBounds = true, Margin = new Thickness(1) }; frame.Child = root; Content = frame;
         var backdrop = new System.Windows.Controls.Image { Stretch = Stretch.UniformToFill, Opacity = .28, CacheMode = new BitmapCache(), Effect = new BlurEffect { Radius = 90, RenderingBias = RenderingBias.Performance }, IsHitTestVisible = false }; backdrop.SetBinding(System.Windows.Controls.Image.SourceProperty, new Binding("Cover")); root.Children.Add(backdrop);
         var shade = new Border { IsHitTestVisible = false }; shade.SetResourceReference(Border.BackgroundProperty, "BackgroundBrush"); root.Children.Add(shade);
@@ -53,15 +53,15 @@ internal sealed class ImmersiveWindow : Window
         var atmosphere = new CoverAtmosphere(); atmosphere.SetBinding(CoverAtmosphere.ArtworkProperty, new Binding("Cover")); root.Children.Add(atmosphere);
         var layout = new Grid(); layout.RowDefinitions.Add(new() { Height = new GridLength(44) }); layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) }); layout.RowDefinitions.Add(new() { Height = new GridLength(120) }); root.Children.Add(layout);
         var header = new Grid { Margin = new Thickness(16, 0, 10, 0) }; header.ColumnDefinitions.Add(new() { Width = new GridLength(130) }); header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); header.ColumnDefinitions.Add(new() { Width = new GridLength(130) }); layout.Children.Add(header);
-        var back = new Button { Width = 78, Height = 34, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0), Margin = new Thickness(0), ToolTip = "返回音乐库 · Esc" }; back.SetResourceReference(StyleProperty, "IconButton"); back.ContentTemplate = null; back.SetResourceReference(FontFamilyProperty, "AppFont");
+        var back = new Button { Width = 78, Height = 34, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0), Margin = new Thickness(0), ToolTip = "返回音乐库 · Esc" }; back.SetResourceReference(FontFamilyProperty, "AppFont");
         var backLabel = new StackPanel { Orientation = Orientation.Horizontal }; backLabel.Children.Add(new CenteredGlyph { Text = "\uE76B", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center }); backLabel.Children.Add(new TextBlock { Text = "返回", FontSize = 12, VerticalAlignment = VerticalAlignment.Center }); back.Content = backLabel; back.Click += (_, _) => Close(); WindowChrome.SetIsHitTestVisibleInChrome(back, true); header.Children.Add(back);
         bool switchToWall = false;
         var modes = new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center };
         Grid.SetColumn(modes,1); header.Children.Add(modes);
         modes.Children.Add(new TextBlock { Text="唱片歌词", FontSize=13, FontWeight=FontWeights.SemiBold, VerticalAlignment=VerticalAlignment.Center });
-        StageSwitch = new Button { Content="专辑墙播放", ToolTip="专辑墙播放 · Ctrl+Shift+P", FontSize=13, Background=Brushes.Transparent,
+        StageSwitch = new Button { Content="专辑墙播放", ToolTip="专辑墙播放 · Ctrl+Shift+P", FontSize=13,
             BorderThickness=new Thickness(0), Height=34, Padding=new Thickness(14,0,14,0), Margin=new Thickness(8,0,0,0) };
-        StageSwitch.SetResourceReference(ForegroundProperty,"MutedBrush");
+        StageSwitch.SetResourceReference(ForegroundProperty,"TextBrush");
         WindowChrome.SetIsHitTestVisibleInChrome(StageSwitch,true);
         void OpenStage() { switchToWall=true; Close(); }
         StageSwitch.Click+=(_,_)=>OpenStage();
@@ -118,7 +118,7 @@ internal sealed class ImmersiveWindow : Window
         }
         Link(artist,true);
         Link(album,false);
-        var format = new TextBlock { FontSize = 10 }; format.SetBinding(TextBlock.TextProperty, new Binding("Current.Format")); var badge = new Border { Child = format, Background = new SolidColorBrush(Color.FromArgb(52,255,255,255)), CornerRadius = new CornerRadius(12), Padding = new Thickness(7, 3, 7, 3), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) }; badge.SetBinding(ToolTipProperty, new Binding("AudioInfo")); record.Children.Add(badge); content.Children.Add(record);
+        var format = new TextBlock { FontSize = 10 }; format.SetBinding(TextBlock.TextProperty, new Binding("Current.Format")); var badge = new Border { Child = format, Background = new SolidColorBrush(Color.FromArgb(52,255,255,255)), CornerRadius = UiCorners.Standard, Padding = new Thickness(7, 3, 7, 3), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) }; badge.SetBinding(ToolTipProperty, new Binding("AudioInfo")); record.Children.Add(badge); content.Children.Add(record);
         void FitArtwork() { double size = Math.Clamp(Math.Min(record.ActualWidth / 1.26, content.ActualHeight - 174), 120, 360);
             artwork.Width = size * 1.26; artwork.Height = size; }
         content.SizeChanged += (_, _) => FitArtwork(); record.SizeChanged += (_, _) => FitArtwork();
@@ -129,7 +129,7 @@ internal sealed class ImmersiveWindow : Window
         var elapsed = Time("PositionText", HorizontalAlignment.Left); var duration = Time("DurationText", HorizontalAlignment.Right); Grid.SetRow(elapsed, 1); Grid.SetRow(duration, 1); progress.Children.Add(elapsed); progress.Children.Add(duration);
         var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; var previous = MakeIcon("\uE892", "上一首", null, 42, 24); previous.Command = vm.PreviousCommand; previous.Margin = new Thickness(0, 0, 12, 0); controls.Children.Add(previous);
         var play = MakeIcon("", "播放 / 暂停", null, 62, 29); play.Command = vm.ToggleCommand; play.SetBinding(ContentProperty, new Binding("PlayIcon")); play.SetResourceReference(StyleProperty, "CirclePlay"); controls.Children.Add(play);
-        var next = MakeIcon("\uE893", "下一首", null, 42, 24); next.Command = vm.NextCommand; next.Margin = new Thickness(12, 0, 0, 0); controls.Children.Add(next); var dock = new Border { Child = controls, CornerRadius = new(36), Padding = new(14,3,14,3),
+        var next = MakeIcon("\uE893", "下一首", null, 42, 24); next.Command = vm.NextCommand; next.Margin = new Thickness(12, 0, 0, 0); controls.Children.Add(next); var dock = new Border { Child = controls, CornerRadius = UiCorners.Standard, Padding = new(14,3,14,3),
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         dock.SetResourceReference(Border.BackgroundProperty, "PrismPane");
         Grid.SetRow(dock, 1); footer.Children.Add(dock);
@@ -146,12 +146,16 @@ internal sealed class ImmersiveWindow : Window
         }
         vm.FavoriteFeedback += Feedback;
         Closed += (_, _) => { expiry.Stop(); notice.IsOpen = false; vm.FavoriteFeedback -= Feedback; };
-        var utilities = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right }; var mute = MakeIcon("\uE767", "静音", null, 36, 21); mute.Command = vm.MuteCommand; utilities.Children.Add(mute); var volume = new Slider { Minimum = 0, Maximum = 100, Width = 78, Margin = new Thickness(5, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "音量" }; volume.SetBinding(RangeBase.ValueProperty, new Binding("Volume") { Mode = BindingMode.TwoWay }); utilities.Children.Add(volume);
+        var utilities = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+        var mute = new Button { Width = 36, Height = 36, Margin = new Thickness(0), FontSize = 21 };
+        mute.SetResourceReference(StyleProperty, "MuteButton");
+        utilities.Children.Add(mute);
+        utilities.Children.Add(new VolumeSlider { Width = 78, Margin = new Thickness(5, 0, 8, 0) });
         var queue = MakeIcon("\uE8F1", "播放队列", null, 40, 22); utilities.Children.Add(queue); Grid.SetRow(utilities, 1); footer.Children.Add(utilities);
         QueueList = new ListBox { ItemsSource = vm.Queue, ItemTemplate = (DataTemplate)Application.Current.Resources["TrackTemplate"], BorderThickness = new Thickness(0), Height = 280, Background = Brushes.Transparent }; QueueList.SetResourceReference(FontFamilyProperty, "AppFont"); QueueList.SetResourceReference(ForegroundProperty, "TextBrush");
         var queueBody = new Grid(); queueBody.RowDefinitions.Add(new() { Height = GridLength.Auto }); queueBody.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) }); var queueHeading = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 12) }; queueHeading.SetBinding(TextBlock.TextProperty, new Binding("Queue.Count") { Source = vm, StringFormat = "播放队列 · {0}" }); queueBody.Children.Add(queueHeading);
         var queueContent = UiFactory.ListWithEmptyState(QueueList, "队列为空", "添加歌曲后会显示在这里。"); Grid.SetRow(queueContent, 1); queueBody.Children.Add(queueContent);
-        var popupSurface = new Border { Child = queueBody, Width = 330, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(14), Margin = new Thickness(0, 0, 0, 12) }; popupSurface.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); popupSurface.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); popupSurface.SetResourceReference(TextElement.FontFamilyProperty, "AppFont"); popupSurface.SetResourceReference(TextElement.ForegroundProperty, "TextBrush");
+        var popupSurface = new Border { Child = queueBody, Width = 330, CornerRadius = UiCorners.Standard, BorderThickness = new Thickness(1), Padding = new Thickness(14), Margin = new Thickness(0, 0, 0, 12) }; popupSurface.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); popupSurface.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); popupSurface.SetResourceReference(TextElement.FontFamilyProperty, "AppFont"); popupSurface.SetResourceReference(TextElement.ForegroundProperty, "TextBrush");
         QueuePopup = new Popup { Child = popupSurface, PlacementTarget = queue, Placement = PlacementMode.Top, AllowsTransparency = true, StaysOpen = false }; queue.Click += (_, _) => QueuePopup.IsOpen = !QueuePopup.IsOpen; QueuePopup.Opened += (_, _) => { QueueList.SelectedItem = vm.Current; if (vm.Current != null) QueueList.ScrollIntoView(vm.Current); };
         void PlaySelected() { int index = QueueList.SelectedIndex; if (index >= 0) vm.Run(() => vm.PlayAsync(index)); }
         QueueList.MouseDoubleClick += (_, _) => PlaySelected(); QueueList.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { QueuePopup.IsOpen = false; e.Handled = true; } else if (e.Key == Key.Enter) { PlaySelected(); e.Handled = true; } };

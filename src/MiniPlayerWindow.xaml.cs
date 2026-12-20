@@ -89,8 +89,6 @@ public partial class MiniPlayerWindow : Window
         Pin.ToolTip = Topmost ? "取消固定" : "固定在最前面";
         AutomationProperties.SetName(Pin, (string)Pin.ToolTip);
         Pin.SetResourceReference(ForegroundProperty, Topmost ? "AccentBrush" : "TextBrush");
-        if (Topmost) Pin.SetResourceReference(BackgroundProperty, "SelectedBrush");
-        else Pin.ClearValue(BackgroundProperty);
     }
     private void PinClick(object sender, RoutedEventArgs e)
     {
@@ -109,5 +107,4 @@ public partial class MiniPlayerWindow : Window
     private void QueueClick(object sender, RoutedEventArgs e) { Hide(); Host.ShowMain(true); }
     private void SearchClick(object sender, RoutedEventArgs e) { Hide(); Host.ShowMain(false, true); }
     private void SettingsClick(object sender, RoutedEventArgs e) { Hide(); Host.ShowSettings(); }
-    private void VolumeWheel(object sender, System.Windows.Input.MouseWheelEventArgs e) { Host.Vm.Volume += Math.Sign(e.Delta) * 5; e.Handled = true; }
 }

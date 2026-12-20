@@ -28,7 +28,7 @@ internal sealed class RemoteControlWindow : DialogShell
         _toggle = UiFactory.Button("开启手机遥控", Toggle, true); _reset = UiFactory.Button("重新配对", () => { _remote.ResetPairing(); Refresh(); }); _copy = UiFactory.Button("复制地址", () => { if (_address.Text.StartsWith("http://")) System.Windows.Clipboard.SetText(_address.Text); });
         panel.Children.Add(UiFactory.Card("局域网连接", _status, UiFactory.Text("手机与电脑连接同一 Wi-Fi 或局域网。", 11), UiFactory.Buttons(_toggle, _reset)));
         _network.ItemsSource = RemoteControlService.Addresses(); _network.SelectedIndex = 0; _network.SelectionChanged += (_, _) => Refresh();
-        var qrBox = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(8), Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Center, Child = _qr, Margin = new Thickness(0, 12, 0, 12) };
+        var qrBox = new Border { Background = Brushes.White, CornerRadius = UiCorners.Standard, Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Center, Child = _qr, Margin = new Thickness(0, 12, 0, 12) };
         _code.HorizontalAlignment = HorizontalAlignment.Center; _code.FontWeight = FontWeights.SemiBold;
         _address.TextWrapping = TextWrapping.Wrap; _address.HorizontalAlignment = HorizontalAlignment.Center;
         panel.Children.Add(UiFactory.Card("扫码连接", _network, qrBox, _address, UiFactory.Text("在手机网页输入下方配对码", 11), _code, UiFactory.Buttons(_copy)));

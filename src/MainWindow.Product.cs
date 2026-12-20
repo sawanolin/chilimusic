@@ -15,6 +15,8 @@ namespace ChiliMusic;
 public partial class MainWindow
 {
     private ListView? _details;
+    private readonly Dictionary<GridViewColumn, double> _flexibleColumns = new();
+    private bool _fittingColumns;
     private TextBlock? _albumDescription;
     private Image? _albumArt;
     private ListBox? _sidebarPlaylists;
@@ -24,7 +26,8 @@ public partial class MainWindow
     private readonly DispatcherTimer _layoutSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private GridSplitter? _queueSplitter;
     private bool _drawerOpen;
-    private bool NarrowWindow => (ActualWidth > 0 ? ActualWidth : Width) < 1000;
+    private bool NarrowWindow => (ActualWidth > 0 ? ActualWidth : Width) <
+        Math.Max(1000, 740 + Math.Clamp(Vm.Settings.QueueWidth, 200, 420));
     private bool AlbumPage => Vm.BrowseItem?.Kind is "album" or "local-album";
     private bool CloudPage => Vm.IsNeteaseCatalog || Vm.BrowseItem?.Id.StartsWith("ncm:") == true || Vm.IsSearch && Vm.SearchScope == "网易云音乐";
     private bool DetailedList => AlbumPage ? Vm.Settings.DetailedAlbumTracks : CloudPage ? Vm.Settings.CloudDetailedTracks : Vm.Settings.DetailedTracks;
@@ -35,46 +38,94 @@ public partial class MainWindow
         Width = Math.Clamp(Vm.Settings.MainWidth, MinWidth, Math.Max(MinWidth, SystemParameters.WorkArea.Width)); Height = Math.Clamp(Vm.Settings.MainHeight, MinHeight, Math.Max(MinHeight, SystemParameters.WorkArea.Height));
         MainPlayerBar.ControlRow.Margin = new Thickness(0); MainPlayerBar.SeekSlider.Height = 12;
         if (MainPlayerBar.RootPanel.Children[2] is DockPanel clock) { clock.Margin = new Thickness(0); foreach (var text in clock.Children.OfType<TextBlock>()) text.FontSize = 11; }
-        FilterFields.DataContext = Vm;
-        FilterFields.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { FilterPopup.IsOpen = false; e.Handled = true; } };
+        Breadcrumbs.SizeChanged += (_, _) => UpdateBreadcrumbs();
+        InitializeFilterPopup();
         LocalViewBox.ItemsSource = new[] { "歌曲", "专辑", "歌手", "流派", "年份", "文件夹" };
         LocalViewBox.SetBinding(System.Windows.Controls.Primitives.Selector.SelectedItemProperty, new Binding(nameof(Vm.LocalView)) { Mode = BindingMode.TwoWay });
-        var scope = UiFactory.Combo(["当前来源", "本地音乐", "Navidrome", "网易云音乐", "全部来源"]); scope.SelectedItem = Vm.SearchScope; scope.ToolTip = "搜索范围"; scope.SelectionChanged += (_, _) => { if (scope.SelectedItem is string value && value != Vm.SearchScope) { Vm.SearchScope = value; if (Vm.IsSearch) { Vm.SearchCategory = "全部"; Vm.Run(() => Vm.BrowseAsync("搜索", Vm.BrowseQuery)); } } }; FilterFields.Children.Add(UiFactory.Row("搜索范围", scope));
         _albumArt = HeroCover; _albumDescription = HeroMeta;
         void DetailChanged()
         {
             bool detail = Vm.BrowseItem != null;
-            double artSize = ActualWidth > 0 && ActualWidth < 1000 ? 88 : 176;
+            bool compact = ActualWidth is > 0 and < 1000 || ActualHeight is > 0 and < 675 ||
+                BrowseSurface.ActualWidth is > 0 and < 600;
+            double artSize = compact ? 88 : 176;
             SidebarColumn.Width = new GridLength(ActualWidth < 1000 ? 168 : 200);
-            bool compact = ActualWidth > 0 && ActualWidth < 1000;
-            PlayListButton.Width = compact ? 94 : 108; ShuffleListButton.Width = compact ? 84 : 106;
-            DownloadListButton.Width = compact ? 52 : 60; BrowseMoreButton.Width = compact ? 28 : 34;
+            PlayListButton.Width = compact ? 94 : 108;
+            ShuffleListButton.Width = compact ? 94 : 106;
+            DownloadListButton.Width = compact ? 62 : 74;
             HeroCoverBorder.Width = HeroCoverBorder.Height = artSize; HeroTextGrid.MinHeight = detail ? artSize : 0; HeroDescription.Text = Vm.BrowseItem?.Kind == "local-playlist" ? Vm.Playlists.Local.FirstOrDefault(p => p.Id == Vm.BrowseItem.Id)?.Description ?? "" : ""; HeroDescription.Visibility = HeroDescription.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             HeroArtColumn.Width = detail ? new GridLength(artSize + 20) : new GridLength(0); HeroCoverBorder.Visibility = detail ? Visibility.Visible : Visibility.Collapsed;
-            HeroArtist.Text = CloudArtist ? "网易云音乐 · 歌手" : detail ? Vm.AlbumLeadArtist : Vm.CatalogName;
+            HeroArtist.Text = Vm.BrowseItem?.Kind switch
+            {
+                "artist" when CloudArtist => "网易云音乐 · 歌手",
+                "artist" or "local-artist" => "歌手",
+                "local-folder" => Path.GetDirectoryName(Vm.Section) is string parent
+                    ? $"上一级 · {new DirectoryInfo(parent).Name}" : "文件夹",
+                "local-genre" => "流派",
+                "local-year" => "年份",
+                "local-playlist" => "本地歌单",
+                _ => detail ? Vm.AlbumLeadArtist : Vm.CatalogName
+            };
             HeroArtist.Visibility = detail ? Visibility.Visible : Visibility.Collapsed;
+            HeroArtist.ToolTip = Vm.BrowseItem?.Kind == "local-folder" ? Path.GetDirectoryName(Vm.Section) ?? "文件夹" : HeroArtist.Text;
             bool cardPage = !detail && !Vm.IsSearch && LibraryList.Items.Count > 0 && TracksList.Items.Count == 0;
             string group = Vm.Section == "本地音乐" ? Vm.LocalView : Vm.Section;
             bool home = Vm.HasDiscovery && Vm.BrowseItem == null && Vm.Section == "发现音乐";
             UpdateWall(home);
-            PageHeading.Text = Vm.IsSearch ? $"“{Vm.BrowseQuery}” 的搜索结果" : Vm.IsNeteaseCatalog && Vm.Section == "收藏" ? "我喜欢的音乐" : cardPage ? $"{group} · {LibraryList.Items.Count}" : Vm.Section;
+            PageHeading.Text = Vm.BrowseItem?.DisplayTitle ?? (Vm.IsSearch ? $"“{Vm.BrowseQuery}” 的搜索结果" :
+                Vm.IsNeteaseCatalog && Vm.Section == "收藏" ? "我喜欢的音乐" :
+                Vm.IsNavidromeAlbums ? NavidromeAlbumHeading() :
+                cardPage ? $"{group} · {LibraryList.Items.Count}" : Vm.Section);
             HeroMeta.Visibility = Shown(detail);
-            HeroMeta.Text = detail ? Vm.AlbumDetail : "";
+            HeroMeta.Text = Vm.BrowseItem?.Kind == "local-folder"
+                ? $"{LibraryList.Items.Count} 个子文件夹 · {TracksList.Items.Count} 首歌曲"
+                : detail ? Vm.AlbumDetail : "";
             BrowseActions.Visibility = Shown(TracksList.Items.Count > 0 && (!CloudArtist || !_artistAlbums));
+            LibraryMoreButton.Visibility = Shown(BrowseActions.Visibility != Visibility.Visible);
             DownloadListButton.Visibility = Shown(TracksList.Items.Cast<Track>().Any(t => !t.IsLocal));
             ListHeading.Text = detail && AlbumPage ? "曲目" : $"歌曲 · {TracksList.Items.Count}";
             ListHeading.Visibility = Shown(!Vm.IsSearch && !CloudArtist && !cardPage && TracksList.Items.Count > 0);
-            AlbumHero.Margin = new Thickness(0, 0, 0, compact ? 10 : 16);
+            bool albumGrid = !detail && (Vm.Section == "专辑" || Vm.Section == "本地音乐" && Vm.LocalView == "专辑");
+            double headingGap = compact ? 10 : 16;
+            Grid.SetColumnSpan(AlbumHero, albumGrid ? 1 : 2);
+            AlbumHero.Margin = new Thickness(0, 0, 0, headingGap);
+            Grid.SetRow(BrowseTools, albumGrid ? 0 : 2);
+            Grid.SetColumn(BrowseTools, albumGrid ? 1 : 0);
+            Grid.SetColumnSpan(BrowseTools, albumGrid ? 1 : 2);
+            BrowseTools.Margin = albumGrid ? new Thickness(12, 0, 0, headingGap) : new Thickness(0, 0, 0, 8);
             UpdateSongView();
             bool artist = Vm.BrowseItem?.Kind is "artist" or "local-artist";
             HeroCover.Clip = artist ? new EllipseGeometry(new Point(artSize / 2, artSize / 2), artSize / 2, artSize / 2) : null;
+            HeroCoverBorder.SetResourceReference(Border.BackgroundProperty,
+                Vm.BrowseItem?.Kind is "playlist" or "local-playlist" ? "ButtonBrush" : "SelectedBrush");
             HeroCoverBorder.CornerRadius = new CornerRadius(artist ? artSize / 2 : 0);
-            BreadcrumbText.Text = detail ? Vm.CatalogName + "  ›  " + (Vm.Navigation == Vm.CatalogName ? "专辑" : Vm.Navigation) + "  ›  " + Vm.Section : Vm.CatalogName == Vm.Section ? Vm.CatalogName : Vm.CatalogName + "  ›  " + Vm.Section;
-            PageHeading.FontSize = detail ? (compact ? 28 : 36) : 30;
+            UpdateBreadcrumbs();
+            UpdateNavigation();
+            bool serverAlbum = Vm.BrowseItem?.IsNavidromeAlbum == true;
+            PageHeading.FontSize = serverAlbum ? (compact ? 22 : 26) : detail ? (compact ? 28 : 36) : 30;
+            PageHeading.TextWrapping = serverAlbum ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            PageHeading.LineHeight = serverAlbum ? PageHeading.FontSize + 6 : double.NaN;
+            PageHeading.LineStackingStrategy = serverAlbum ? LineStackingStrategy.BlockLineHeight : LineStackingStrategy.MaxHeight;
+            PageHeading.MaxHeight = serverAlbum ? 2 * PageHeading.LineHeight : double.PositiveInfinity;
             RefreshDetailCover();
-            LocalViewBox.Visibility = !detail && !Vm.IsSearch && Vm.Section != "所有歌曲" && (Vm.IsLocalCatalog || Vm.Navigation == "本地音乐") ? Visibility.Visible : Visibility.Collapsed;
+            LocalViewBox.Visibility = Shown(!detail && (Vm.Section == "本地音乐" ||
+                Vm.IsLocalCatalog && Vm.Section is "最近添加" or "所有歌曲" or "专辑" or "歌手" or "流派" or "年份" or "文件夹"));
         }
-        Vm.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Vm.Section) or nameof(Vm.BrowseSummary) or nameof(Vm.CatalogSource) or nameof(Vm.AlbumDetail)) DetailChanged(); }; DetailChanged();
+        string NavidromeAlbumHeading()
+        {
+            if (Vm.BrowseFailed) return "专辑 · 未加载完整";
+            if (Vm.HasMore || Vm.IsBrowsing && Vm.Library.Count == 0) return "专辑 · 统计中…";
+            int shown = LibraryList.Items.Count, total = Vm.Library.Count;
+            return shown == total ? $"专辑 · {total}" : $"专辑 · {shown} / {total}";
+        }
+        Vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(Vm.Section) or nameof(Vm.BrowseSummary) or nameof(Vm.CatalogSource) or nameof(Vm.AlbumDetail)) DetailChanged();
+            else if (Vm.IsNavidromeAlbums && e.PropertyName is nameof(Vm.IsBrowsing) or nameof(Vm.BrowseFailed))
+                PageHeading.Text = NavidromeAlbumHeading();
+        };
+        DetailChanged();
+        BrowseSurface.SizeChanged += (_, e) => { if (e.WidthChanged) DetailChanged(); };
         SizeChanged += (_, _) => { DetailChanged(); ApplyQueueLayout(); };
         IsVisibleChanged += (_, _) => { if (IsVisible) RefreshDetailCover(); else CancelDetailCover(); };
         Closed += (_, _) => CancelDetailCover();
@@ -107,9 +158,34 @@ public partial class MainWindow
             }
             var header = new GridViewColumnHeader { Content = definition.Item1, Tag = definition.Item2 }; header.SetResourceReference(BackgroundProperty, "SurfaceBrush"); header.SetResourceReference(ForegroundProperty, "MutedBrush"); header.SetResourceReference(BorderBrushProperty, "BorderBrush");
             header.Click += (_, _) => { var collection = CollectionViewSource.GetDefaultView(Vm.Results); var direction = collection.SortDescriptions.FirstOrDefault().Direction == ListSortDirection.Ascending && collection.SortDescriptions.FirstOrDefault().PropertyName == definition.Item2 ? ListSortDirection.Descending : ListSortDirection.Ascending; collection.SortDescriptions.Clear(); collection.SortDescriptions.Add(new(definition.Item2, direction)); }; column.Header = header;
-            DependencyPropertyDescriptor.FromProperty(GridViewColumn.WidthProperty, typeof(GridViewColumn)).AddValueChanged(column, (_, _) => ScheduleLayoutSave());
+            if (definition.Item2 is "Title" or "Artist" or "Album" && column.Width == definition.Item3)
+                _flexibleColumns[column] = definition.Item3;
+            DependencyPropertyDescriptor.FromProperty(GridViewColumn.WidthProperty, typeof(GridViewColumn)).AddValueChanged(column, (_, _) =>
+            {
+                if (_fittingColumns) return;
+                // Once the user resizes a column, keep that width across window changes.
+                _flexibleColumns.Remove(column);
+                FitTrackColumns();
+                ScheduleLayoutSave();
+            });
         }
-        var columns = new ContextMenu(); foreach (var column in view.Columns) { var item = new MenuItem { Header = ((GridViewColumnHeader)column.Header).Content, IsCheckable = true, IsChecked = column.Width > 0 }; item.Click += (_, _) => { column.Width = item.IsChecked ? 120 : 0; ScheduleLayoutSave(); }; columns.Items.Add(item); } _details.ContextMenu = TracksList.ContextMenu;
+        _details.SizeChanged += (_, e) => { if (e.WidthChanged) FitTrackColumns(); };
+        _details.IsVisibleChanged += (_, _) => FitTrackColumns();
+        var columns = new ContextMenu();
+        foreach (var column in view.Columns)
+        {
+            var item = new MenuItem { Header = ((GridViewColumnHeader)column.Header).Content, IsCheckable = true, IsChecked = column.Width > 0 };
+            double lastWidth = column.Width > 0 ? column.Width : 120;
+            item.Click += (_, _) =>
+            {
+                if (!item.IsChecked) lastWidth = PreferredWidth(column);
+                column.Width = item.IsChecked ? lastWidth : 0;
+                FitTrackColumns();
+                ScheduleLayoutSave();
+            };
+            columns.Items.Add(item);
+        }
+        _details.ContextMenu = TracksList.ContextMenu;
         foreach (var column in view.Columns) ((GridViewColumnHeader)column.Header).ContextMenu = columns;
         _details.SelectionChanged += (_, _) => { TracksList.SelectedItems.Clear(); foreach (var track in _details.SelectedItems) TracksList.SelectedItems.Add(track); };
         _details.MouseDoubleClick += (_, e) => { if (_details.SelectedItem is Track t && Row(e.OriginalSource as DependencyObject) != null) Vm.Run(() => Vm.PlayBrowseTrackAsync(t)); };
@@ -122,13 +198,13 @@ public partial class MainWindow
         AddItem(songsMenu, "重新定位文件…", RelocateSelected);
         songsMenu.Opened += (_, _) => { foreach (var item in songsMenu.Items.OfType<MenuItem>()) { string text = item.Header?.ToString() ?? ""; if (text == "编辑本地标签…") item.IsEnabled = SelectedTracks().Length > 0 && SelectedTracks().All(t => t.IsLocal && t.CuePath == null); if (text is "在文件夹中显示" or "重新定位文件…") item.IsEnabled = SelectedTracks().Length == 1 && SelectedTracks()[0].IsLocal; } };
         QueueList.SelectionMode = SelectionMode.Extended;
-        var queueDock = (DockPanel)((Grid)QueueList.Parent).Parent;
-        var queueSearch = _queueSearch = UiFactory.Input(); queueSearch.Height = 32; queueSearch.BorderThickness = new Thickness(0); queueSearch.SetResourceReference(BackgroundProperty, "PrismPane"); queueSearch.ToolTip = "搜索播放队列"; System.Windows.Automation.AutomationProperties.SetHelpText(queueSearch, "搜索播放队列中的歌曲"); queueSearch.TextChanged += (_, _) => CollectionViewSource.GetDefaultView(Vm.Queue).Filter = row => row is Track t && SearchText.Matches(t.Title + " " + t.Artist, queueSearch.Text); DockPanel.SetDock(queueSearch, Dock.Top); var searchField = UiFactory.SearchField(queueSearch, "搜索队列中的歌曲"); DockPanel.SetDock(searchField, Dock.Top); queueDock.Children.Insert(1, searchField);
+        InitializeQueueSearch();
         var priority = UiFactory.Text("", 10); priority.TextTrimming = TextTrimming.CharacterEllipsis; priority.MaxHeight = 34; priority.SetBinding(TextBlock.TextProperty, new Binding(nameof(Vm.PrioritySummary))); DockPanel.SetDock(priority, Dock.Bottom); QueueBorder.ToolTip = priority;
 
         AddItem(QueueList.ContextMenu, "批量移除选中", () => Vm.RemoveRange(SelectedQueueIndices()));
         var resize = _queueSplitter = new GridSplitter { Width = 5, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndCurrent }; Panel.SetZIndex(resize, 3); Grid.SetColumn(resize, 2); ((Grid)QueueBorder.Parent).Children.Add(resize); resize.DragCompleted += (_, _) => { Vm.Settings.QueueWidth = QueueColumn.ActualWidth; ScheduleLayoutSave(); };
         _sidebarPlaylists = new ListBox { MaxHeight = 170, MinHeight = 30, Background = Brushes.Transparent, ToolTip = "拖入歌曲加入本地歌单", AllowDrop = true };
+        _sidebarPlaylists.ItemContainerStyle = (Style)Application.Current.Resources["PlaylistRow"];
         _sidebarPlaylists.ItemTemplate = (DataTemplate)Resources["SidebarPlaylistTemplate"];
         _sidebarPlaylists.PreviewMouseLeftButtonUp += (_, e) =>
         {
@@ -136,13 +212,16 @@ public partial class MainWindow
                 Vm.Run(() => Vm.BrowseAsync(playlist.Title, item: playlist));
         };
         _sidebarPlaylists.Drop += (_, e) => { var target = ItemsControl.ContainerFromElement(_sidebarPlaylists, e.OriginalSource as DependencyObject) as ListBoxItem; if (e.Data.GetData("PlaylistTracks") is Track[] tracks && target?.DataContext is LibraryItem playlist) { e.Handled = true; Vm.Run(async () => { await Vm.AddToPlaylistAsync(playlist.Id, playlist.Kind == "playlist", tracks); RefreshSidebarPlaylists(); }); } };
-        var playlistHeading = new DockPanel { Margin = new Thickness(21, 14, 14, 4) }; var addPlaylist = UiFactory.Button("＋", () => Host.ShowTools("歌单")); addPlaylist.Width = 26; addPlaylist.Height = 26; addPlaylist.Padding = new Thickness(0); addPlaylist.Margin = new Thickness(0); addPlaylist.Background = Brushes.Transparent; addPlaylist.BorderThickness = new Thickness(0); addPlaylist.ToolTip = "管理和新建歌单"; DockPanel.SetDock(addPlaylist, Dock.Right); playlistHeading.Children.Add(addPlaylist); var playlistLabel = UiFactory.Text("我的歌单", 12); playlistLabel.SetResourceReference(ForegroundProperty, "MutedBrush"); playlistLabel.VerticalAlignment = VerticalAlignment.Center; playlistHeading.Children.Add(playlistLabel); NavigationStack.Children.Add(playlistHeading); NavigationStack.Children.Add(_sidebarPlaylists); Vm.PlaylistsChanged += RefreshSidebarPlaylists;
+        var playlistHeading = new DockPanel { Margin = new Thickness(21, 14, 14, 4) }; var addPlaylist = UiFactory.Button("\uE710", () => Host.ShowTools("歌单")); addPlaylist.SetResourceReference(StyleProperty, "IconButton"); addPlaylist.FontSize = 13; addPlaylist.Width = 26; addPlaylist.Height = 26; addPlaylist.Padding = new Thickness(0); addPlaylist.Margin = new Thickness(0); addPlaylist.BorderThickness = new Thickness(0); addPlaylist.ToolTip = "管理和新建歌单"; DockPanel.SetDock(addPlaylist, Dock.Right); playlistHeading.Children.Add(addPlaylist); var playlistLabel = UiFactory.Text("我的歌单", 12); playlistLabel.SetResourceReference(ForegroundProperty, "MutedBrush"); playlistLabel.VerticalAlignment = VerticalAlignment.Center; playlistHeading.Children.Add(playlistLabel); NavigationStack.Children.Add(playlistHeading); NavigationStack.Children.Add(_sidebarPlaylists); Vm.PlaylistsChanged += RefreshSidebarPlaylists;
         TracksList.PreviewMouseLeftButtonDown += (_, e) => _songDragStart = e.GetPosition(TracksList);
         TracksList.PreviewMouseMove += (_, e) => { if (e.LeftButton == MouseButtonState.Pressed && Math.Abs(e.GetPosition(TracksList).Y - _songDragStart.Y) > 10 && SelectedTracks().Length > 0) System.Windows.DragDrop.DoDragDrop(TracksList, new DataObject("PlaylistTracks", SelectedTracks()), DragDropEffects.Copy); };
         _details.PreviewMouseRightButtonDown += SelectRightClick;
         _details.PreviewMouseLeftButtonDown += (_, e) => _songDragStart = e.GetPosition(_details);
         _details.PreviewMouseMove += (_, e) => { if (e.LeftButton == MouseButtonState.Pressed && Math.Abs(e.GetPosition(_details).Y - _songDragStart.Y) > 10 && SelectedTracks().Length > 0) System.Windows.DragDrop.DoDragDrop(_details, new DataObject("PlaylistTracks", SelectedTracks()), DragDropEffects.Copy); };
-        var failure = new StackPanel { Orientation = Orientation.Horizontal }; var retry = UiFactory.Button("重试播放", () => Vm.Run(Vm.RetryPlaybackAsync)); var skip = UiFactory.Button("跳过此曲", () => Vm.Run(() => Vm.NextAsync(false))); failure.Children.Add(retry); failure.Children.Add(skip); ((StackPanel)AlbumHero.Parent).Children.Add(failure);
+        var failure = new StackPanel { Orientation = Orientation.Horizontal };
+        failure.Children.Add(UiFactory.Button("重试播放", () => Vm.Run(Vm.RetryPlaybackAsync)));
+        failure.Children.Add(UiFactory.Button("跳过此曲", () => Vm.Run(() => Vm.NextAsync(false))));
+        BrowseExtras.Children.Add(failure);
         Vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Vm.PlaybackFailure)) failure.Visibility = Vm.PlaybackFailure.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }; failure.Visibility = Visibility.Collapsed;
         _layoutSave.Tick += (_, _) => { _layoutSave.Stop(); SaveProductLayout(); };
         SizeChanged += (_, _) => ScheduleLayoutSave(); Closing += (_, _) => { SaveProductLayout(); _layoutSave.Stop(); Vm.PlaylistsChanged -= RefreshSidebarPlaylists; };
@@ -158,6 +237,25 @@ public partial class MainWindow
         TracksList.Visibility = Shown(songs && !DetailedList);
         _details.Visibility = Shown(songs && DetailedList);
         TracksList.ItemTemplate = (DataTemplate)FindResource(AlbumPage ? "AlbumSong" : "CloudSong");
+    }
+
+    private double PreferredWidth(GridViewColumn column) => _flexibleColumns.TryGetValue(column, out var width)
+        ? width : double.IsFinite(column.Width) ? column.Width : column.ActualWidth;
+
+    private void FitTrackColumns()
+    {
+        if (_fittingColumns || _details is not { IsVisible: true, ActualWidth: > 0, View: GridView view } || _flexibleColumns.Count == 0) return;
+        // Leave space for the vertical scrollbar and header gutters. Narrow layouts
+        // retain the original minima, with horizontal scrolling for extra columns.
+        double spare = Math.Max(0, _details.ActualWidth - 20 - view.Columns.Sum(PreferredWidth));
+        double total = _flexibleColumns.Values.Sum();
+        _fittingColumns = true;
+        try
+        {
+            foreach (var (column, minimum) in _flexibleColumns)
+                column.Width = minimum + Math.Floor(spare * minimum / total);
+        }
+        finally { _fittingColumns = false; }
     }
     private void ApplyListMode()
     {
@@ -189,7 +287,7 @@ public partial class MainWindow
         if (_queueSplitter != null) _queueSplitter.Visibility = Shown(visible && !drawer);
         QueueToggle.ToolTip = visible ? "收起播放队列" : "展开播放队列";
         AutomationProperties.SetName(QueueToggle, $"{QueueToggle.ToolTip} · {Vm.Queue.Count} 首");
-        if (visible) QueueToggle.SetResourceReference(BackgroundProperty, "PrismChoice"); else QueueToggle.Background = Brushes.Transparent;
+        QueueToggle.SetResourceReference(ForegroundProperty, visible ? "AccentBrush" : "TextBrush");
     }
     private void SetQueueOpen(bool open)
     {
@@ -208,7 +306,14 @@ public partial class MainWindow
     private void SaveProductLayout()
     {
         if (WindowState == WindowState.Normal) { Vm.Settings.MainWidth = Width; Vm.Settings.MainHeight = Height; }
-        if (_details?.View is GridView view) Vm.Settings.TrackColumns = view.Columns.Where(c => ((GridViewColumnHeader)c.Header).Content.ToString() != "#").Select((c, i) => new TrackColumnPreference { Name = ((GridViewColumnHeader)c.Header).Content.ToString()!, Width = double.IsFinite(c.Width) ? c.Width : 120, Visible = c.Width > 0, Order = i }).ToList(); Vm.SaveSettings();
+        if (_details?.View is GridView view)
+            Vm.Settings.TrackColumns = view.Columns.Where(c => ((GridViewColumnHeader)c.Header).Content.ToString() != "#")
+                .Select((c, i) => new TrackColumnPreference
+                {
+                    Name = ((GridViewColumnHeader)c.Header).Content.ToString()!, Width = PreferredWidth(c),
+                    Visible = c.Width != 0, Order = i
+                }).ToList();
+        Vm.SaveSettings();
     }
     private void RefreshSidebarPlaylists() => Vm.Run(async () =>
     {
@@ -222,16 +327,26 @@ public partial class MainWindow
     private void ViewMenuClick(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu();
-        AddItem(menu, DetailedList ? "切换简洁列表" : "切换详细列表", () =>
-        {
-            if (AlbumPage) Vm.Settings.DetailedAlbumTracks = !DetailedList;
-            else if (CloudPage) Vm.Settings.CloudDetailedTracks = !DetailedList;
-            else Vm.Settings.DetailedTracks = !DetailedList;
-            ApplyListMode(); Vm.SaveSettings();
-        });
+        AddItem(menu, DetailedList ? "切换简洁列表" : "切换详细列表", SwitchSongView);
         AddItem(menu, Vm.Settings.CompactTracks ? "标准行高" : "紧凑行高", () => { Vm.Settings.CompactTracks = !Vm.Settings.CompactTracks; ApplyListMode(); Vm.SaveSettings(); });
         AddItem(menu, QueueBorder.IsVisible ? "收起队列" : "展开队列", () => SetQueueOpen(!QueueBorder.IsVisible));
         menu.PlacementTarget = sender as UIElement; menu.IsOpen = true;
+    }
+    private void SwitchSongView()
+    {
+        var original = VisibleSongList;
+        var selection = original.SelectedItems.Cast<Track>().ToArray();
+        double offset = BrowseScroll(original)?.VerticalOffset ?? 0;
+        if (AlbumPage) Vm.Settings.DetailedAlbumTracks = !DetailedList;
+        else if (CloudPage) Vm.Settings.CloudDetailedTracks = !DetailedList;
+        else Vm.Settings.DetailedTracks = !DetailedList;
+        ApplyListMode();
+        var current = VisibleSongList;
+        current.SelectedItems.Clear();
+        foreach (var track in selection) current.SelectedItems.Add(track);
+        current.UpdateLayout();
+        BrowseScroll(current)?.ScrollToVerticalOffset(offset);
+        Vm.SaveSettings();
     }
     private void BrowseMoreClick(object sender, RoutedEventArgs e)
     {
@@ -260,7 +375,7 @@ public partial class MainWindow
         }
         menu.PlacementTarget = sender as UIElement; menu.IsOpen = true;
     }
-    private void ShuffleBrowseClick(object sender, RoutedEventArgs e) => Vm.Run(async () => { await Vm.PlayCompleteBrowseAsync(); var tracks = Vm.Queue.ToArray(); if (tracks.Length == 0) return; Vm.Settings.Mode = PlayMode.Shuffle; Vm.Changed(nameof(Vm.ModeText)); Vm.Changed(nameof(Vm.ModeIcon)); await Vm.PlayAsync(Random.Shared.Next(tracks.Length)); Vm.SaveSettings(); });
+    private void ShuffleBrowseClick(object sender, RoutedEventArgs e) => Vm.Run(() => Vm.PlayCompleteBrowseAsync(shuffle: true));
     private void AlbumDownloadClick(object sender, RoutedEventArgs e) => DownloadTracks(TracksList.Items.Cast<Track>());
     private void ShowLibraryTools()
     {
@@ -269,7 +384,8 @@ public partial class MainWindow
     private void RelocateSelected() { if (TracksList.SelectedItem is not Track { IsLocal: true } track) return; var picker = new Microsoft.Win32.OpenFileDialog { Title = "重新定位：" + track.Title }; if (picker.ShowDialog(this) == true) Vm.Run(() => Vm.LocalLibrary.RelocateAsync(track, picker.FileName)); }
     internal static void NameAccessibleControls(DependencyObject root)
     {
-        if (root is FrameworkElement element && root is System.Windows.Controls.Primitives.ButtonBase or TextBox or ComboBox or Slider)
+        if (root is FrameworkElement element && root is System.Windows.Controls.Primitives.ButtonBase or TextBox or ComboBox or Slider &&
+            string.IsNullOrEmpty(AutomationProperties.GetName(element)))
         { string? name = element.ToolTip as string ?? (root as ContentControl)?.Content as string; if (!string.IsNullOrWhiteSpace(name)) AutomationProperties.SetName(element, name); }
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) NameAccessibleControls(VisualTreeHelper.GetChild(root, i));
     }

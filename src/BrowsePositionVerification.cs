@@ -52,6 +52,13 @@ internal static class BrowsePositionVerification
                 if (!ReferenceEquals(albums.SelectedItem, selection)) Store.Write("browse-restore-trace.json", restoreTrace);
                 Check(ReferenceEquals(albums.SelectedItem, selection), $"Album selection not restored: {section}, expected={selection.Id}, actual={(albums.SelectedItem as LibraryItem)?.Id}, sameInstance={ReferenceEquals(vm.Library.FirstOrDefault(a => a.Id == selection.Id), selection)}");
             }
+            void ClickCrumb(string title)
+            {
+                main.UpdateLayout();
+                var target = main.Breadcrumbs.Children.OfType<Button>().Single(b => b.Tag is BrowseCrumb c && c.Label == title);
+                Check(target.IsVisible && target.IsEnabled && target.ActualWidth > 0, $"不可点击的路径层级 {title}");
+                target.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
             foreach (string palette in new[] { "moon_white", "ink_blue" })
             {
                 Theme.Apply(palette); await vm.BrowseAsync("最近添加", remember: false); await vm.LoadMoreAsync(); await Task.Delay(120);
@@ -66,13 +73,31 @@ internal static class BrowsePositionVerification
                 await vm.BrowseAsync("搜索", "歌曲"); await vm.ClearSearchAsync(); await Task.Delay(140);
                 Check(vm.FormatFilter == "WAV" && ReferenceEquals(songs.SelectedItem, song) && Math.Abs(Scroll(songs).VerticalOffset - songOffset) < .1,
                     $"Clearing search lost song position, filter or selection: format={vm.FormatFilter}, selected={songs.SelectedItem == song}, expected={songOffset}, actual={Scroll(songs).VerticalOffset}, saved={vm.BrowseViewport.Songs}, section={vm.Section}");
-                await vm.GoBackAsync(); await Returned("最近添加", offset, selected, ids);
+                if (palette == "moon_white") await vm.GoBackAsync();
+                else ClickCrumb("最近添加");
+                await Returned("最近添加", offset, selected, ids);
                 Check(fixture.AlbumRequests == requests, "Back re-fetched album pages");
                 UiVerification.Capture(main, Path.Combine(Store.Root, "browse-restored-" + palette + ".png"));
                 await vm.LoadMoreAsync(); Check(vm.Library.Count == 180 && vm.Library[120].Id == "album-120", "Restored paging offset repeated or skipped albums");
                 passed.Add(palette + ": paged recent albums, song scroll, search/filter/selection and continued paging");
             }
-            await vm.BrowseAsync("专辑"); await vm.LoadMoreAsync(); await Task.Delay(120);
+            await vm.BrowseAsync("专辑"); await Task.Delay(120);
+            var heading = (TextBlock)main.FindName("PageHeading");
+            Check(vm.Library.Count == 180 && !vm.HasMore && heading.Text == "专辑 · 180", "专辑页没有自动统计全量目录");
+            var title = UiVerification.FindAll<TextBlock>(albums).First(t => t.Name == "CardTitle" && t.DataContext == vm.Library[0]);
+            Check(title.FontSize == 12 && title.ActualHeight is > 20 and <= 33 && title.ToolTip as string == vm.Library[0].Title,
+                $"长专辑名没有正确换行或提示，字号 {title.FontSize}，高度 {title.ActualHeight}");
+            double CenterY(FrameworkElement element) => element.TranslatePoint(new System.Windows.Point(0, element.ActualHeight / 2), main).Y;
+            var tools = (Grid)main.FindName("BrowseTools");
+            var buttons = tools.Children.OfType<Button>().Where(b => b.IsVisible).ToArray();
+            Check(buttons.Length == 3 && buttons.All(b => Math.Abs(CenterY(b) - CenterY(heading)) < 2)
+                && heading.TranslatePoint(new System.Windows.Point(heading.ActualWidth, 0), main).X < buttons[0].TranslatePoint(new System.Windows.Point(), main).X,
+                "专辑标题和工具按钮未同行对齐");
+            UiVerification.Capture(main, Path.Combine(Store.Root, "navidrome-albums.png"));
+            vm.AlbumFilter = "专辑 179";
+            Check(heading.Text == "专辑 · 1 / 180", "筛选时总数丢失 " + heading.Text);
+            vm.AlbumFilter = "";
+            passed.Add("Navidrome 自动读完受限分页、显示全量数和筛选数、长标题两行");
             var album = vm.Library[90]; albums.SelectedItem = album; await SetPosition(albums, 4800);
             double albumOffset = Scroll(albums).VerticalOffset; string[] albumIds = vm.Library.Select(i => i.Id).ToArray();
             await vm.BrowseAsync(album.Title, item: album);
@@ -90,7 +115,8 @@ internal static class BrowsePositionVerification
                 {
                     var nested = vm.Library[80]; albums.SelectedItem = nested; await SetPosition(albums, 4400);
                     double nestedOffset = Scroll(albums).VerticalOffset; string[] nestedIds = vm.Library.Select(i => i.Id).ToArray();
-                    await vm.BrowseAsync(nested.Title, item: nested); await vm.GoBackAsync();
+                    await vm.BrowseAsync(nested.Title, item: nested); await Task.Delay(80);
+                    ClickCrumb(item.DisplayTitle);
                     await Returned(item.Title, nestedOffset, nested, nestedIds);
                 }
                 await vm.GoBackAsync(); await Returned(section, offset, item, ids); passed.Add(section + ": nested back preserves each page independently");
@@ -116,6 +142,15 @@ internal static class BrowsePositionVerification
             Check(navigation.Children.OfType<Button>().Where(b=>b.IsVisible).All(b=>b.Content.ToString() is not ("排行榜" or "私人 FM" or "每日推荐" or "音乐云盘")),"Navidrome 导航混入网易云入口");
             UiVerification.Capture(main, Path.Combine(Store.Root,"navidrome-search.png"));
             passed.Add("Navidrome 歌单搜索与来源导航");
+            await vm.BrowseAsync("搜索", "Altair");
+            await vm.BrowseAsync("MindaRyn", item: new LibraryItem("artist-1", "MindaRyn", "", "artist"));
+            await Task.Delay(100);
+            Check(vm.BrowsePath().TakeLast(3).Select(c => c.Label).SequenceEqual(new[] { "搜索“Altair”", "歌手", "MindaRyn" }),
+                "服务器搜索进入歌手详情时路径层级错误");
+            ClickCrumb("搜索“Altair”");
+            await Task.Delay(140);
+            Check(vm.IsSearch && vm.BrowseQuery == "Altair" && main.SearchBox.Text == "Altair", "服务器搜索路径未恢复原查询");
+            passed.Add("搜索返回原查询，点击歌手和最近添加恢复翻页、选择与滚动位置");
             Store.Write("browse-verification.json", new { Result = "PASS", Passed = passed });
         }
         finally { vm.Settings.Server = server; vm.Settings.Username = username; vm.Settings.CatalogSource = source; vm.Api.Configure(vm.Settings, vm.Password); }
@@ -150,7 +185,7 @@ internal static class BrowsePositionVerification
                 var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
                 string endpoint = Path.GetFileNameWithoutExtension(uri.AbsolutePath);
                 var root = new Dictionary<string, object> { ["status"] = "ok" };
-                object[] Albums(int first, int count) => Enumerable.Range(first, count).Select(i => (object)new { id = "album-" + i, name = "专辑 " + i, artist = "歌手" }).ToArray();
+                object[] Albums(int first, int count) => Enumerable.Range(first, count).Select(i => (object)new { id = "album-" + i, name = i == 0 ? "星空下的音乐会 Original Soundtrack" : "专辑 " + i, artist = "歌手" }).ToArray();
                 object[] Songs() => Enumerable.Range(1, 73).Select(i => (object)new { id = "song-" + i, title = "歌曲 " + i, artist = "歌手", album = "测试专辑", suffix = "wav", duration = 120, track = i }).ToArray();
                 switch (endpoint)
                 {

@@ -18,7 +18,7 @@
 }
 #tidal-room button {
   display:flex; align-items:center; justify-content:center; min-width:42px; min-height:42px;
-  padding:0 11px; border:0; border-radius:24px; appearance:none; background:transparent;
+  padding:0 11px; border:0; border-radius:10px; appearance:none; background:transparent;
   font:inherit; color:inherit; text-shadow:0 1px 7px #001726; cursor:pointer;
   transition:background .2s,color .2s; touch-action:manipulation;
 }
@@ -35,11 +35,11 @@
 #tidal-room [data-do=more][aria-expanded=true] { background:#fff2 }
 #pool-options {
   position:absolute; top:calc(100% + 5px); right:0; width:min(242px,90cqw);
-  max-height:calc(100dvh - 82px); overflow:auto; padding:7px; border-radius:18px;
+  max-height:calc(100dvh - 82px); overflow:auto; padding:7px; border-radius:10px;
   background:#061d2de8; box-shadow:0 10px 36px #00121d4a;
   backdrop-filter:blur(26px); -webkit-backdrop-filter:blur(26px);
 }
-#tidal-room #pool-options button { justify-content:space-between; padding:0 14px; width:100%; border-radius:12px }
+#tidal-room #pool-options button { justify-content:space-between; padding:0 14px; width:100%; border-radius:10px }
 #tidal-room #pool-options [aria-pressed=true]::after { content:"✓"; color:rgb(var(--tint)) }
 #tidal-room .depth { display:flex; align-items:center; gap:12px; font-size:12px; color:#def0fa; margin:4px 12px }
 #tidal-room .depth span { flex:none }

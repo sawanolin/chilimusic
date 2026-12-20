@@ -44,7 +44,7 @@ public sealed class TaskbarService : IDisposable
         Refresh();
     }
     private IEnumerable<TaskbarControl> Controls => (_control == null ? Enumerable.Empty<TaskbarControl>() : new[] { _control }).Concat(_secondary.Values);
-    private void Changed(object? sender, PropertyChangedEventArgs e) { if (e.PropertyName == "Cover") foreach (var control in Controls) control.UpdateCover(); if (e.PropertyName is "Title" or "Artist" or "Cover" or "PlayGlyph" or "Position" or "Duration" or "ModeText") { if (_renderPending) return; _renderPending = true; Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { _renderPending = false; if (!_disposed) foreach (var control in Controls) control.RenderLayer(); }); } }
+    private void Changed(object? sender, PropertyChangedEventArgs e) { if (e.PropertyName == "Cover") foreach (var control in Controls) control.UpdateCover(); if (e.PropertyName is "Title" or "Artist" or "Cover" or "PlayGlyph" or "Position" or "Duration" or "ModeText") { if (_renderPending) return; _renderPending = true; Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { _renderPending = false; if (!_disposed) foreach (var control in Controls) { control.RefreshTip(); control.RenderLayer(); } }); } }
     private void Layout()
     {
         if (_disposed) return;
@@ -74,7 +74,7 @@ public sealed class TaskbarService : IDisposable
             right = client.Right - 1;
         }
         var bounds = new System.Drawing.Rectangle(Math.Max(0, right - w), Math.Max(0, (client.Bottom - h) / 2), w, h);
-        if (force || control.Bounds != bounds || !IsWindowVisible(control.Handle)) { SetWindowPos(control.Handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0010 | 0x0040); control.RenderLayer(); }
+        if (force || control.Bounds != bounds || !IsWindowVisible(control.Handle)) control.ShowAt(bounds);
         return bounds;
     }
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(System.Drawing.Point point, uint flags);
@@ -135,21 +135,77 @@ public sealed class TaskbarService : IDisposable
     }
     public object HitDiagnostics() { GetWindowRect(_taskbar, out var rect); double scale = _control?.DpiScale ?? 1; double first = _bounds.Width / scale - 132; var checks = new List<object>(); foreach (int dx in new[] { 2, 30, 35, 63, 68, 96, 101, 129 }) { var point = new ScreenPoint { X = rect.Left + _bounds.X + (int)((first + dx) * scale), Y = rect.Top + _bounds.Y + 5 }; checks.Add(new { X = first + dx, Hit = WindowFromPoint(point) == _control?.Handle }); } return checks; }
     public void Dispose() { if (_disposed) return; _disposed = true; _timer.Stop(); _vm.PropertyChanged -= Changed; foreach (var control in Controls) control.Dispose(); _secondary.Clear(); }
-    private sealed class TaskbarControl : System.Windows.Forms.Control
+    internal class TaskbarControl : System.Windows.Forms.Control
     {
-        private readonly IntPtr _parent; private readonly PlayerViewModel _vm; private readonly App _app; private System.Drawing.Bitmap? _cover; private readonly System.Windows.Forms.ToolTip _tips = new(); private string _lastTip = ""; private int _hover = -1;
+        private readonly IntPtr _parent; private readonly PlayerViewModel _vm; private readonly App _app; private System.Drawing.Bitmap? _cover; private readonly System.Windows.Forms.ToolTip _tips = new(); private string _lastTip = "";
+        private const int Outside = -2, Info = -1;
+        private int _hover = Outside, _pressed = Outside;
         public float DpiScale { get; set; } = 1;
         private const float ButtonWidth = 33;
-        private float _lightX;
         private float ButtonStart => Width / DpiScale - 4 * ButtonWidth;
         private float Center(int index) => ButtonStart + (index + .5f) * ButtonWidth;
-        private int ButtonAt(int x) => Width / DpiScale < 220 || x / DpiScale < ButtonStart ? -1 : Math.Clamp((int)((x / DpiScale - ButtonStart) / ButtonWidth), 0, 3);
+        private int ButtonAt(int x, int y)
+        {
+            if (x < 0 || x >= Width || y < 0 || y >= Height) return Outside;
+            float width = Width / DpiScale, px = x / DpiScale;
+            if (width < 176) return Info;
+            if (width < 220) return Math.Abs(px - Center(1)) < ButtonWidth / 2 ? 1 : Info;
+            return px < ButtonStart ? Info : Math.Min((int)((px - ButtonStart) / ButtonWidth), 3);
+        }
         public TaskbarControl(IntPtr parent, PlayerViewModel vm, App app) { _parent = parent; _vm = vm; _app = app; Text = "chilimusic任务栏播放器"; AccessibleName = "chilimusic任务栏播放器"; SetStyle(System.Windows.Forms.ControlStyles.UserPaint | System.Windows.Forms.ControlStyles.AllPaintingInWmPaint | System.Windows.Forms.ControlStyles.OptimizedDoubleBuffer, true); Cursor = System.Windows.Forms.Cursors.Hand; UpdateCover(); }
         protected override System.Windows.Forms.CreateParams CreateParams { get { var cp = base.CreateParams; cp.Parent = _parent; cp.Style = _parent == IntPtr.Zero ? unchecked((int)0x80000000) : 0x40000000; cp.ExStyle = 0x08080080; cp.Width = 316; cp.Height = 40; return cp; } }
+        internal void ShowAt(System.Drawing.Rectangle bounds)
+        {
+            SetWindowPos(Handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0010 | 0x0040);
+            RenderLayer();
+        }
         public void UpdateCover() { _cover?.Dispose(); _cover = null; if (_vm.Cover is BitmapSource source) { double ratio = Math.Min(1, 64d / Math.Max(source.PixelWidth, source.PixelHeight)); var small = new TransformedBitmap(source, new System.Windows.Media.ScaleTransform(ratio, ratio)); small.Freeze(); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(small)); using var stream = new MemoryStream(); enc.Save(stream); stream.Position = 0; using var image = new System.Drawing.Bitmap(stream); _cover = new(image); } }
-        internal void ClickCover() => OnMouseUp(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, 12, 14, 0));
-        protected override void OnMouseUp(System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Right) { _app.ShowTrayMenu(); return; } if (e.Button != System.Windows.Forms.MouseButtons.Left) return; switch (ButtonAt(e.X)) { case 0: _vm.Run(_vm.PreviousAsync); break; case 1: _vm.Run(_vm.ToggleAsync); break; case 2: _vm.Run(() => _vm.NextAsync(false)); break; case 3: _vm.CycleMode(); break; default: _app.OpenFromTaskbar(); break; } }
-        protected override void OnMouseDoubleClick(System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Left && ButtonAt(e.X) < 0) _app.ShowMain(); }
+        internal void ClickCover()
+        {
+            var click = new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, 12, 14, 0);
+            OnMouseDown(click);
+            OnMouseUp(click);
+        }
+        protected override void OnMouseDown(System.Windows.Forms.MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != System.Windows.Forms.MouseButtons.Left) return;
+            _pressed = _hover = ButtonAt(e.X, e.Y);
+            RenderLayer();
+        }
+        protected override void OnMouseUp(System.Windows.Forms.MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == System.Windows.Forms.MouseButtons.Right) { _app.ShowTrayMenu(); return; }
+            if (e.Button != System.Windows.Forms.MouseButtons.Left) return;
+            int origin = _pressed;
+            _pressed = Outside;
+            _hover = ButtonAt(e.X, e.Y);
+            if (origin == _hover)
+            {
+                switch (origin)
+                {
+                    case 0: _vm.Run(_vm.PreviousAsync); break;
+                    case 1: _vm.Run(_vm.ToggleAsync); break;
+                    case 2: _vm.Run(() => _vm.NextAsync(false)); break;
+                    case 3: _vm.CycleMode(); break;
+                    case Info: _app.OpenFromTaskbar(); break;
+                }
+            }
+            RefreshTip();
+            RenderLayer();
+        }
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (Capture || _pressed == Outside) return;
+            _pressed = Outside;
+            RenderLayer();
+        }
+        protected override void OnMouseDoubleClick(System.Windows.Forms.MouseEventArgs e)
+        {
+            if (e.Button == System.Windows.Forms.MouseButtons.Left && ButtonAt(e.X, e.Y) == Info) _app.ShowMain();
+        }
         protected override void OnMouseWheel(System.Windows.Forms.MouseEventArgs e) => _vm.Volume += Math.Sign(e.Delta) * 5;
         [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
         [StructLayout(LayoutKind.Sequential)] private struct NativeSize { public int Width, Height; }
@@ -165,7 +221,7 @@ public sealed class TaskbarService : IDisposable
         protected override void OnPaint(System.Windows.Forms.PaintEventArgs e) => Draw(e.Graphics);
         private void Draw(System.Drawing.Graphics g)
         {
-            float scale = DpiScale; g.ScaleTransform(scale, scale); float h = Height / scale, width = Width / scale, buttons = ButtonStart; float cy = h / 2; bool dark = TaskbarDark();
+            float scale = DpiScale; g.ScaleTransform(scale, scale); float h = Height / scale, width = Width / scale, buttons = ButtonStart; float cy = h / 2; bool dark = DarkTaskbar;
             var fg = dark ? DColor.FromArgb(239, 244, 252) : DColor.FromArgb(24, 37, 55); var muted = dark ? DColor.FromArgb(165, 180, 200) : DColor.FromArgb(103, 119, 141);
             g.Clear(DColor.FromArgb(1, 0, 0, 0)); g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit; g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.Half;
             if (width < 176)
@@ -184,24 +240,10 @@ public sealed class TaskbarService : IDisposable
             if (width < 220)
             {
                 float t = (width-176)/44f;
-                float left = (1-t)*(width-28)/2 + 7*t;
+                float left = Math.Min(Center(1) - 46, (1-t)*(width-28)/2 + 7*t);
                 if (_cover != null) g.DrawImage(_cover, left, cy-14, 28, 28);
-                using var tint = new System.Drawing.SolidBrush(DColor.FromArgb((int)(t*255),fg));
-                using var icon = NativeFonts.Create(16);
-                g.DrawString(_vm.PlayGlyph, icon, tint, Center(1)-8, cy-11);
+                DrawButton(g, 1, cy, dark);
                 return;
-            }
-            if (_hover >= 0)
-            {
-                float x = Center(_hover);
-                using var lens = Rounded(new System.Drawing.RectangleF(x-16,cy-16,32,32),15);
-                using var light = new PathGradientBrush(lens)
-                {
-                    CenterPoint = new System.Drawing.PointF(x + Math.Clamp(_lightX-x,-12,12), cy-5),
-                    CenterColor = DColor.FromArgb(dark ? 105 : 210, 143, 229, 246),
-                    SurroundColors = [DColor.FromArgb(dark ? 40 : 65, 162, 151, 246)]
-                };
-                g.FillPath(light, lens);
             }
             var coverRect = new System.Drawing.RectangleF(7, cy - 14, 28, 28);
             if (_vm.Settings.TaskbarShowCover && _cover != null) { g.DrawImage(_cover, coverRect); }
@@ -218,24 +260,87 @@ public sealed class TaskbarService : IDisposable
             using var titleFont = NativeFonts.Create(12); using var artistFont = NativeFonts.Create(10); using var textBrush = new System.Drawing.SolidBrush(fg); using var mutedBrush = new System.Drawing.SolidBrush(muted); using var sf = new System.Drawing.StringFormat { Trimming = System.Drawing.StringTrimming.EllipsisCharacter, FormatFlags = System.Drawing.StringFormatFlags.NoWrap };
             float textStart = _vm.Settings.TaskbarShowCover ? 43 : 8; float textWidth = Math.Max(20, buttons - textStart - 7);
             g.DrawString(_vm.Current?.Title ?? "chilimusic", titleFont, textBrush, new System.Drawing.RectangleF(textStart, cy - (_vm.Settings.TaskbarShowArtist ? 15 : 9), textWidth, 18), sf); if (_vm.Settings.TaskbarShowArtist) g.DrawString(_vm.Current?.Artist ?? "选择音乐", artistFont, mutedBrush, new System.Drawing.RectangleF(textStart, cy + 2, textWidth, 15), sf);
-            using var pen = new System.Drawing.Pen(fg, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round }; Previous(g, pen, Center(0), cy, false); Previous(g, pen, Center(2), cy, true);
-            float play = Center(1);
-            g.FillEllipse(textBrush, play - 12, cy - 12, 24, 24);
-            using var mark = new System.Drawing.SolidBrush(dark ? DColor.FromArgb(24, 37, 55) : DColor.White);
-            if (_vm.PlayGlyph == "▶")
-                g.FillPolygon(mark, new System.Drawing.PointF[] { new(play - 4, cy - 5), new(play - 4, cy + 5), new(play + 4, cy) });
-            else
-                foreach (float offset in new[] { -2.8f, 2.8f })
-                {
-                    using var bar = Rounded(new System.Drawing.RectangleF(play + offset - 1.3f, cy - 5, 2.6f, 10), 1);
-                    g.FillPath(mark, bar);
-                }
-            Mode(g, pen, Center(3), cy, _vm.Settings.Mode);
+            for (int index = 0; index < 4; index++) DrawButton(g, index, cy, dark);
             if (_vm.Duration > 0) { using var progress = new System.Drawing.Pen(ThemeProgressColor(dark), 1.5f); g.DrawLine(progress, 8, h - 2, 8 + (float)Math.Clamp(_vm.Position / _vm.Duration, 0, 1) * Math.Max(0, width - 8), h - 2); }
         }
+        private void DrawButton(System.Drawing.Graphics g, int index, float cy, bool dark)
+        {
+            bool over = _hover == index;
+            bool down = over && _pressed == index;
+            float height = Math.Clamp(2 * cy - 8, 4, 32);
+            var state = g.Save();
+            g.TranslateTransform(Center(index), cy);
+            // Leave the shell visible at rest. The layer's uniform 1/255 alpha
+            // keeps the entire target clickable, including space around the ink.
+            if (over)
+            {
+                float width = Math.Min(30, height + 2);
+                using var tile = Rounded(new System.Drawing.RectangleF(-width / 2, -height / 2, width, height),
+                    Math.Min(UiCorners.Radius, height / 3));
+                using var face = new System.Drawing.SolidBrush(down ? DColor.FromArgb(187, 196, 209) : DColor.FromArgb(220, 225, 232));
+                g.FillPath(face, tile);
+            }
+            float iconScale = Math.Min(1, height / 25);
+            g.ScaleTransform(iconScale, iconScale);
+            var ink = dark && !over ? DColor.FromArgb(239, 244, 252) : DColor.FromArgb(28, 38, 54);
+            // GDI+ otherwise reduces shallow diagonals to hairlines at 96 DPI.
+            using var pen = new System.Drawing.Pen(ink, Math.Max(1.5f, 1.75f / DpiScale))
+            {
+                StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round
+            };
+            if (index is 0 or 2)
+                Previous(g, pen, index == 0 ? -.2f : .2f, 0, index == 2);
+            else if (index == 3)
+            {
+                g.ScaleTransform(.86f, .86f);
+                Mode(g, pen, 0, 0, _vm.Settings.Mode);
+            }
+            else
+            {
+                using var mark = new System.Drawing.SolidBrush(ink);
+                if (_vm.PlayGlyph == "▶")
+                {
+                    const float triangleWidth = 9.6f;
+                    const float left = triangleWidth * ((float)CenteredGlyph.PlayShift - .5f);
+                    g.FillPolygon(mark, new System.Drawing.PointF[] { new(left, -5.8f), new(left, 5.8f), new(left + triangleWidth, 0) });
+                }
+                else
+                {
+                    using var left = Rounded(new System.Drawing.RectangleF(-4.4f, -5.5f, 3, 11), .9f);
+                    using var right = Rounded(new System.Drawing.RectangleF(1.4f, -5.5f, 3, 11), .9f);
+                    g.FillPath(mark, left);
+                    g.FillPath(mark, right);
+                }
+            }
+            g.Restore(state);
+        }
+        protected virtual bool DarkTaskbar => TaskbarDark();
         private static bool TaskbarDark() { try { using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); return (int?)key?.GetValue("SystemUsesLightTheme") == 0; } catch { return Theme.IsDark; } }
-        protected override void OnMouseMove(System.Windows.Forms.MouseEventArgs e) { base.OnMouseMove(e); int hover = ButtonAt(e.X); if (hover != _hover || hover >= 0 && Math.Abs(e.X / DpiScale - _lightX) > 1) { _lightX = e.X / DpiScale; _hover = hover; RenderLayer(); } string tip = hover switch { 3 => _vm.ModeText, 2 => "下一首", 1 => _vm.PlayGlyph == "▶" ? "播放" : "暂停", 0 => "上一首", _ => $"{_vm.Title} · {_vm.Artist}" }; if (tip != _lastTip) { _lastTip = tip; _tips.SetToolTip(this, tip); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = -1; RenderLayer(); }
+        protected override void OnMouseMove(System.Windows.Forms.MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int hover = ButtonAt(e.X, e.Y);
+            if (hover != _hover) { _hover = hover; RenderLayer(); }
+            RefreshTip();
+        }
+        internal void RefreshTip()
+        {
+            if (_hover == Outside) return;
+            string tip = _hover switch
+            {
+                3 => _vm.ModeText, 2 => "下一首", 1 => _vm.PlayGlyph == "▶" ? "播放" : "暂停",
+                0 => "上一首", _ => $"{_vm.Title} · {_vm.Artist}"
+            };
+            if (tip == _lastTip) return;
+            _lastTip = tip;
+            _tips.SetToolTip(this, tip);
+        }
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hover = Outside;
+            RenderLayer();
+        }
         private static void Mode(System.Drawing.Graphics g, System.Drawing.Pen pen, float x, float y, PlayMode mode)
         {
             if (mode == PlayMode.Sequential) { g.DrawLine(pen, x - 7, y, x + 7, y); g.DrawLines(pen, new System.Drawing.PointF[] { new(x + 3, y - 4), new(x + 7, y), new(x + 3, y + 4) }); }

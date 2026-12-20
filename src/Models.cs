@@ -57,6 +57,15 @@ public sealed class Track : System.ComponentModel.INotifyPropertyChanged
 public sealed class LibraryItem(string id, string title, string subtitle, string kind, string? coverArt = null) : System.ComponentModel.INotifyPropertyChanged
 {
     public string? LocalCoverPath { get; init; }
+    internal Track[]? GroupTracks { get; init; }
+    public bool IsNavidromeAlbum => Kind == "album" && !Id.StartsWith("ncm:", StringComparison.Ordinal);
+    public string DisplayTitle => Kind == "local-folder" && Path.GetFileName(Title) is { Length: > 0 } folder
+        ? folder : string.IsNullOrWhiteSpace(Title) ? Kind switch
+        {
+            "album" or "local-album" => "未知专辑",
+            "artist" or "local-artist" => "未知歌手",
+            _ => "未命名"
+        } : Title;
     public string Id { get; } = id; public string Title { get; } = title; public string Subtitle { get; } = subtitle; public string Kind { get; } = kind; public string? CoverArt { get; } = coverArt;
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     private System.Windows.Media.ImageSource? _cover;
@@ -94,6 +103,7 @@ public sealed class AppSettings
     public bool MiniPinned { get; set; }
     public int MiniTransparency { get; set; } = 18;
     public int GlassTransparency { get; set; } = 24;
+    public int GradientStrength { get; set; } = ThemeCatalog.DefaultGradient;
     public int MiniFrost { get; set; } = 60;
     public bool TaskbarEnabled { get; set; } = true;
     public bool TaskbarBloom { get; set; }

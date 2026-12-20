@@ -20,7 +20,8 @@ public sealed partial class PlayerViewModel
     public bool CanGoForward => _browseForward.Count > 0;
     public string BrowseQuery => _browseQuery;
     public bool CanSortAlbums => !IsLocalCatalog && !IsNeteaseCatalog && _browseItem == null && Section is "最近添加" or "专辑";
-    public bool IsSearch => Section == "搜索";
+    internal bool IsNavidromeAlbums => CanSortAlbums && Section == "专辑" && Api.Configured;
+    public bool IsSearch => _browseItem == null && Section == "搜索";
     private int _songOffset, _albumOffset, _artistOffset;
     private bool _hasMore, _browsing;
     private const int PageSize = 60;
@@ -36,7 +37,7 @@ public sealed partial class PlayerViewModel
     public string ArtistFilter { get => _artistFilter; set { if (_artistFilter == value) return; _artistFilter = value; ApplyResultFilter(); Changed(); } }
     public string AlbumFilter { get => _albumFilter; set { if (_albumFilter == value) return; _albumFilter = value; ApplyResultFilter(); Changed(); } }
     public string SearchCategory { get => _searchCategory; set { if (_searchCategory == value) return; _searchCategory = value; ApplyResultFilter(); Changed(); } }
-    public bool ShowSongs => Section != "搜索" || SearchCategory is "全部" or "歌曲";
+    public bool ShowSongs => !IsSearch || SearchCategory is "全部" or "歌曲";
     public bool ShowAlbums => SearchCategory != "歌曲";
     public string AlbumSort { get => Settings.AlbumSort; set { if (Settings.AlbumSort == value) return; Settings.AlbumSort = value; SaveSettings(); if (Navigation is "专辑" or "最近添加") Run(() => BrowseAsync("专辑")); } }
     public IReadOnlyList<OfflineEntry> OfflineEntries => Offline.Entries;
@@ -48,7 +49,9 @@ public sealed partial class PlayerViewModel
     {
         var current = CaptureBrowseState();
         if (remember) { _browseForward.Clear(); Changed(nameof(CanGoForward)); }
-        if (remember && (section != Section || item?.Id != _browseItem?.Id || item?.Kind != _browseItem?.Kind || section != "搜索" && query != _browseQuery))
+        bool search = section == "搜索" && item == null;
+        bool changedView = section == "本地音乐" && item == null && LocalView != _browseLocalView;
+        if (remember && (section != Section || item?.Id != _browseItem?.Id || item?.Kind != _browseItem?.Kind || changedView || !search && query != _browseQuery))
         {
             _browseHistory.Push(current);
             if (_browseHistory.Count > 32)
@@ -58,18 +61,24 @@ public sealed partial class PlayerViewModel
             }
             Changed(nameof(CanGoBack));
         }
-        if (section == "搜索") { query = query.Trim(); RememberSearch(query); }
-        if (remember && section == "搜索" && Section != "搜索") _beforeSearch = current;
+        if (search) { query = query.Trim(); RememberSearch(query); }
+        if (remember && search && !IsSearch) _beforeSearch = current;
+        if (IsLocalCatalog && item == null && section is "最近添加" or "所有歌曲" or "专辑" or "歌手" or "流派" or "年份" or "文件夹")
+        {
+            Settings.LocalView = section is "所有歌曲" or "最近添加" ? "歌曲" : section;
+            Changed(nameof(LocalView));
+        }
         foreach (var album in Library) album.Cover = null;
         _browseCts.Cancel(); _browseCts.Dispose(); _browseCts = new(); int generation = ++_browseGeneration;
         BrowseFailed = false; _browseItem = item; Changed(nameof(AlbumLeadArtist)); _browseQuery = query; _songOffset = _albumOffset = _artistOffset = 0; _browseLocalView = LocalView;
         CollectionViewSource.GetDefaultView(Results).SortDescriptions.Clear();
         if (item == null && section != "搜索") { Navigation = section; Settings.LastSection = section; SaveSettings(); }
-        if (section != "搜索") { _searchCategory = "全部"; _formatFilter = "全部格式"; _artistFilter = _albumFilter = ""; Changed(nameof(SearchCategory)); Changed(nameof(FormatFilter)); Changed(nameof(ArtistFilter)); Changed(nameof(AlbumFilter)); }
+        if (!search) { _searchCategory = "全部"; _formatFilter = "全部格式"; _artistFilter = _albumFilter = ""; Changed(nameof(SearchCategory)); Changed(nameof(FormatFilter)); Changed(nameof(ArtistFilter)); Changed(nameof(AlbumFilter)); }
         Section = section; Changed(nameof(BrowseQuery)); Changed(nameof(CanSortAlbums)); Changed(nameof(IsSearch)); Results.Clear(); Library.Clear(); HasMore = false; IsBrowsing = true; Status = "正在加载…";
         try { await FetchPageAsync(false, generation, _browseCts.Token); }
         catch (Exception ex) when (ex is not OperationCanceledException) { if (generation == _browseGeneration) BrowseFailed = true; throw; }
         finally { if (generation == _browseGeneration) { IsBrowsing = false; BrowseArrived?.Invoke(new()); Run(CompleteFilterAsync); } }
+        if (generation == _browseGeneration && IsNavidromeAlbums && HasMore) await LoadMoreAsync();
     }
     private BrowseState CaptureBrowseState()
     {
@@ -78,7 +87,7 @@ public sealed partial class PlayerViewModel
             AlbumFilter, SearchCategory, AlbumSort, Results.ToArray(), Library.ToArray(),
             _songOffset, _albumOffset, _artistOffset, HasMore,
             (IsBrowsing || BrowseFailed) && Results.Count == 0 && Library.Count == 0, BrowseViewport, _browseLocalView,
-            CollectionViewSource.GetDefaultView(Results).SortDescriptions.ToArray());
+            CollectionViewSource.GetDefaultView(Results).SortDescriptions.ToArray(), SearchScope);
     }
     public async Task NavigateSectionAsync(string section)
     {
@@ -92,10 +101,21 @@ public sealed partial class PlayerViewModel
     private async Task RestoreBrowseAsync(BrowseState state)
     {
         Settings.LocalView = _browseLocalView = state.LocalView; Changed(nameof(LocalView));
-        if (state.Section == "搜索" && _beforeSearch == null) _beforeSearch = _browseHistory.FirstOrDefault(s => s.Section != "搜索");
-        if (state.WasLoading || state.Sort != AlbumSort || state.Section is "收藏" or "我喜欢的音乐" or "每日推荐")
+        if (state.Section == "搜索" && state.Item == null)
         {
+            // A restored page and subsequent pagination must use the source that
+            // supplied its results, even if another page changed the scope.
+            if (SearchScope != state.SearchScope) SearchScope = state.SearchScope;
+            _beforeSearch = _browseHistory.FirstOrDefault(s => s.Section != "搜索" || s.Item != null);
+        }
+        else _beforeSearch = null;
+        if (state.Item == null && state.Section != "搜索") Settings.LastSection = state.Section;
+        if (state.WasLoading || state.Sort != AlbumSort || state.Item == null && state.Section is "收藏" or "我喜欢的音乐" or "每日推荐")
+        {
+            int generation = _browseGeneration + 1;
+            Navigation = state.Navigation;
             await BrowseAsync(state.Section, state.Query, state.Item, remember: false);
+            if (generation != _browseGeneration) return;
             RestoreFilters(state.Format, state.Artist, state.Album, state.Category);
             RestoreTrackSort(state);
             BrowseArrived?.Invoke(state.Viewport); return;
@@ -105,17 +125,17 @@ public sealed partial class PlayerViewModel
         foreach (var album in Library) album.Cover = null;
         BrowseFailed = false; _browseItem = state.Item; Changed(nameof(AlbumLeadArtist)); _browseQuery = state.Query;
         _songOffset = state.SongOffset; _albumOffset = state.AlbumOffset; _artistOffset = state.ArtistOffset;
-        if (state.Section != "搜索") _beforeSearch = null;
         Navigation = state.Navigation; Section = state.Section;
         Results.Clear(); Library.Clear();
         foreach (var song in state.Songs) Results.Add(song);
-        foreach (var album in state.Albums) Library.Add(album);
+        _library.Append(state.Albums);
         HasMore = state.HasMore; IsBrowsing = false;
         RestoreFilters(state.Format, state.Artist, state.Album, state.Category);
         RestoreTrackSort(state);
         Changed(nameof(BrowseQuery)); Changed(nameof(CanSortAlbums)); Changed(nameof(IsSearch));
         Status = $"{Section} · {Results.Count} 首歌曲，{Library.Count} 个项目";
         BrowseArrived?.Invoke(state.Viewport);
+        if (IsNavidromeAlbums && HasMore) await LoadMoreAsync();
     }
     private void RestoreTrackSort(BrowseState state)
     {
@@ -145,10 +165,21 @@ public sealed partial class PlayerViewModel
 
     private async Task FetchPageAsync(bool append, int generation, CancellationToken ct)
     {
+        if (append && IsNavidromeAlbums)
+        {
+            var ids = Library.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+            var remaining = await ReadRemainingAlbumsAsync(AlbumSort, _albumOffset, ids, ct);
+            if (ct.IsCancellationRequested || generation != _browseGeneration) return;
+            _library.Append(remaining);
+            HasMore = false;
+            Status = $"专辑 · {Library.Count}";
+            Changed(nameof(BrowseSummary));
+            return;
+        }
         List<Track> tracks = []; List<LibraryItem> items = []; bool more = false;
         if (HasDiscovery && Section == "发现音乐" && _browseItem == null) { }
         else if (FetchLocalPage(tracks, items, out more)) { }
-        else if (Section == "搜索" && (SearchScope != "当前来源" || IsLocalCatalog)) more = await FetchScopedSearchAsync(tracks, items, ct);
+        else if (IsSearch && (SearchScope != "当前来源" || IsLocalCatalog)) more = await FetchScopedSearchAsync(tracks, items, ct);
         else if (Section == "本地音乐" && _browseItem == null)
         {
             var source = _localTracks.OrderBy(t => t.Album).ThenBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ThenBy(t => t.Title).ToList();
@@ -199,7 +230,7 @@ public sealed partial class PlayerViewModel
         else if (_browseItem == null && Section == "随机") tracks.AddRange(Api.Configured ? await Api.RandomAsync() : _localTracks.OrderBy(_ => Random.Shared.Next()));
         else if (Api.Configured || _browseItem?.Id.StartsWith("ncm:") == true)
         {
-            bool allSongs = Section == "所有歌曲";
+            bool allSongs = _browseItem == null && Section == "所有歌曲";
             string endpoint = Section == "搜索" || allSongs ? "search3" : Section == "歌手" ? "getArtists" : "getAlbumList2";
             var args = new List<(string Key, string Value)>();
             if (_browseItem != null) { endpoint = _browseItem.Kind switch { "artist" => "getArtist", "playlist" => "getPlaylist", _ => "getAlbum" }; args.Add(("id", _browseItem.Id)); }
@@ -236,7 +267,12 @@ public sealed partial class PlayerViewModel
                     more = items.Count == PageSize;
                 }
             }
-            if (endpoint == "getAlbumList2" && root.TryGetProperty("albumList2", out var albums)) { Rows(albums, "album", "album", items); _albumOffset += items.Count; more = items.Count == PageSize; }
+            if (endpoint == "getAlbumList2" && root.TryGetProperty("albumList2", out var albums))
+            {
+                Rows(albums, "album", "album", items);
+                _albumOffset += items.Count;
+                more = IsNavidromeAlbums ? items.Count > 0 || AlbumSort is "recent" or "frequent" : items.Count == PageSize;
+            }
             if (endpoint == "getArtists" && root.TryGetProperty("artists", out var artists) && artists.TryGetProperty("index", out var indexes)) foreach (var group in indexes.EnumerateArray()) Rows(group, "artist", "artist", items);
         }
         if (ct.IsCancellationRequested || generation != _browseGeneration) return;
@@ -246,6 +282,35 @@ public sealed partial class PlayerViewModel
         HasMore = more && (!append || tracks.Count + items.Count > 0 && (Results.Count + Library.Count > previousCount)); ApplyResultFilter(); Status = $"{Section} · {Results.Count} 首歌曲，{Library.Count} 个项目";
         if (!append && Application.Current.Windows.Cast<Window>().OfType<MainWindow>().Any(w => w.IsVisible)) Run(() => LoadVisibleCoversAsync(0, 20));
     }
+    private async Task<List<LibraryItem>> ReadRemainingAlbumsAsync(string sort, int offset, HashSet<string> ids, CancellationToken ct)
+    {
+        // Some servers cap the page size. Advance by the raw rows returned, not
+        // the requested size or the number of unique cards. No artwork is fetched here.
+        List<LibraryItem> remaining = [];
+        async Task ReadAsync(string order, int start, HashSet<string> seen)
+        {
+            while (true)
+            {
+                var root = await Api.CallAsync("getAlbumList2", ct, ("type", order), ("size", "500"),
+                    ("offset", start.ToString())).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                List<LibraryItem> page = [];
+                if (root.TryGetProperty("albumList2", out var albums)) Rows(albums, "album", "album", page);
+                if (page.Count == 0) return;
+                int before = seen.Count;
+                foreach (var album in page)
+                    if (seen.Add(album.Id) && ids.Add(album.Id)) remaining.Add(album);
+                if (seen.Count == before) throw new ApiException("服务器重复返回相同的专辑页，请重试。");
+                start += page.Count;
+            }
+        }
+        if (offset > 0) await ReadAsync(sort, offset, new(ids, StringComparer.Ordinal)).ConfigureAwait(false);
+        // Play-history sorts can omit unplayed albums. Keep their ranking and
+        // append the missing titles in name order.
+        if (sort is "recent" or "frequent")
+            await ReadAsync("alphabeticalByName", 0, new(StringComparer.Ordinal)).ConfigureAwait(false);
+        return remaining;
+    }
     private static void Rows(System.Text.Json.JsonElement parent, string key, string kind, List<LibraryItem> items)
     {
         if (parent.TryGetProperty(key, out var rows)) foreach (var row in rows.EnumerateArray()) items.Add(new(NavidromeApiClient.Text(row, "id"), NavidromeApiClient.Text(row, "name"), NavidromeApiClient.Text(row, "artist", kind == "playlist" ? "歌单" : kind == "artist" ? "歌手" : "专辑"), kind, NavidromeApiClient.Text(row, "coverArt")));
@@ -253,8 +318,27 @@ public sealed partial class PlayerViewModel
     private static bool Contains(string text, string value) => SearchText.Matches(text, value);
     public void ApplyResultFilter()
     {
-        CollectionViewSource.GetDefaultView(Results).Filter = row => row is Track t && ShowSongs && (FormatFilter == "全部格式" || t.Format.Equals(FormatFilter, StringComparison.OrdinalIgnoreCase)) && Contains(t.Artist, ArtistFilter) && Contains(t.Album, AlbumFilter);
-        CollectionViewSource.GetDefaultView(Library).Filter = row => row is LibraryItem item && (SearchCategory == "全部" || Section != "搜索" || SearchCategory == "专辑" && item.Kind.EndsWith("album") || SearchCategory == "歌手" && item.Kind.EndsWith("artist") || SearchCategory == "歌单" && item.Kind.EndsWith("playlist")) && Contains(item.Subtitle, ArtistFilter) && Contains(item.Title, AlbumFilter);
+        CollectionViewSource.GetDefaultView(Results).Filter = row => row is Track t && ShowSongs && MatchesTrackFilter(t);
+        CollectionViewSource.GetDefaultView(Library).Filter = row =>
+        {
+            if (row is not LibraryItem item) return false;
+            if (IsSearch && SearchCategory != "全部" && !(SearchCategory switch
+            {
+                "专辑" => item.Kind is "album" or "local-album",
+                "歌手" => item.Kind is "artist" or "local-artist",
+                "歌单" => item.Kind is "playlist" or "local-playlist",
+                _ => false
+            })) return false;
+            if (FormatFilter == "全部格式" && ArtistFilter.Length == 0 && AlbumFilter.Length == 0) return true;
+            // A local card summarizes tracks. Filtering the subtitle (often just
+            // a track count) cannot tell which artists or formats are present.
+            bool artist = item.Kind is "artist" or "local-artist";
+            if (artist && !Contains(item.Title, ArtistFilter)) return false;
+            if (item.GroupTracks != null) return item.GroupTracks.Any(MatchesTrackFilter);
+            if (item.Kind == "local-playlist")
+                return Playlists.Local.FirstOrDefault(p => p.Id == item.Id)?.Tracks.Any(MatchesTrackFilter) == true;
+            return (artist || Contains(item.Subtitle, ArtistFilter)) && Contains(item.Title, AlbumFilter);
+        };
         Changed(nameof(ShowSongs)); Changed(nameof(ShowAlbums)); Changed(nameof(BrowseSummary)); Changed(nameof(AlbumDetail)); Run(CompleteFilterAsync);
     }
     public async Task LoadVisibleCoversAsync(int first, int count)
@@ -271,7 +355,7 @@ public sealed partial class PlayerViewModel
     public void ReleaseBrowseImages() { _coverViewportGeneration++; foreach (var item in Library) item.Cover = null; Covers.ClearDecoded(); }
     public async Task ClearSearchAsync()
     {
-        if (Section != "搜索") return;
+        if (!IsSearch) return;
         _browseForward.Push(CaptureBrowseState()); Changed(nameof(CanGoForward));
         var previous = _beforeSearch; _beforeSearch = null;
         if (previous != null)
@@ -303,7 +387,13 @@ public sealed partial class PlayerViewModel
     public async Task PlayLibraryAsync(LibraryItem item, bool enqueue = false)
     {
         List<Track> tracks;
-        if (item.Kind.StartsWith("local-") && item.Kind != "local-playlist") tracks = LocalItemTracks(item).OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ThenBy(t => t.Title).ToList();
+        if (item.Kind == "local-folder")
+        {
+            string prefix = FolderPrefix(item.Title);
+            tracks = _localTracks.Where(t => t.LocalPath?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) == true)
+                .OrderBy(t => Path.GetDirectoryName(t.LocalPath)).ThenBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ThenBy(t => t.Title).ToList();
+        }
+        else if (item.Kind.StartsWith("local-") && item.Kind != "local-playlist") tracks = LocalItemTracks(item).OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ThenBy(t => t.Title).ToList();
         else if (item.Kind == "local-playlist") tracks = Playlists.Local.FirstOrDefault(p => p.Id == item.Id)?.Tracks.ToList() ?? [];
         else if (item.Kind == "artist" && item.Id.StartsWith("ncm:"))
             tracks = NavidromeApiClient.Tracks(await Api.CallAsync("getArtist", default, ("id", item.Id)), "artist");
@@ -320,7 +410,10 @@ public sealed partial class PlayerViewModel
             if (_disposed) return;
             _localTracks.Clear(); _localTracks.AddRange(tracks);
             foreach (var old in Queue.Where(t => t.IsLocal).ToArray()) { var fresh = _localTracks.FirstOrDefault(t => t.Id == old.Id); if (fresh != null) { old.LocalPath = fresh.LocalPath; old.Missing = fresh.Missing; old.Title = fresh.Title; old.Artist = fresh.Artist; old.Album = fresh.Album; old.EmbeddedCoverPath = fresh.EmbeddedCoverPath; old.EmbeddedLyrics = fresh.EmbeddedLyrics; old.NotifyMetadata(); } }
-            if (Navigation == "本地音乐" || IsLocalCatalog || _browseItem?.Kind.StartsWith("local-", StringComparison.Ordinal) == true) Run(RefreshLocalBrowseAsync);
+            // A library scan can finish in the tray, before the first page is opened.
+            // Refreshing the placeholder page here would overwrite the saved section.
+            if (_browseGeneration > 0 && (Navigation == "本地音乐" || IsLocalCatalog ||
+                _browseItem?.Kind.StartsWith("local-", StringComparison.Ordinal) == true)) Run(RefreshLocalBrowseAsync);
         }
         if (_dispatcher.CheckAccess()) Apply(); else _dispatcher.BeginInvoke(Apply);
     }

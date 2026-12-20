@@ -1,18 +1,64 @@
 using Microsoft.Win32;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 namespace ChiliMusic;
 public static class Theme
 {
     public static event Action? Updated;
+    internal static event Action? CoverTransition;
+    internal static readonly TimeSpan FadeDuration = TimeSpan.FromMilliseconds(820);
+    internal static bool CanAnimate => System.Windows.SystemParameters.ClientAreaAnimation && !System.Windows.SystemParameters.HighContrast;
     public static bool IsDark { get; private set; }
     private static Color? _coverAccent;
     private static ArtworkPalette _artwork;
-    public static ColorTheme Current { get; private set; } = ThemeCatalog.All[0];
-    public static void Apply(string mode)
+    internal static bool FollowsCover => Current.Id == ThemeCatalog.FollowCover;
+    internal static ArtworkPalette PlayingPalette => _artwork;
+    internal static Color TargetBackground => Parse(Current.Background);
+    internal static int GradientStrength { get; private set; } = ThemeCatalog.DefaultGradient;
+    internal static double GradientScale => (double)GradientStrength / ThemeCatalog.DefaultGradient;
+    internal static void SetGradientStrength(int value)
     {
+        value = Math.Clamp(value, 0, 100);
+        if (value == GradientStrength) return;
+        GradientStrength = value;
+        Updated?.Invoke();
+    }
+    public static ColorTheme Current { get; private set; } = ThemeCatalog.All[0];
+    public static void Apply(string mode, int? gradientStrength = null)
+    {
+        if (gradientStrength.HasValue) GradientStrength = Math.Clamp(gradientStrength.Value, 0, 100);
         mode = ThemeCatalog.Normalize(mode); bool dark = false;
-        if (mode == "System") try { using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); dark = (int?)key?.GetValue("AppsUseLightTheme") == 0; } catch { }
-        Current = ThemeCatalog.Get(mode == "System" ? dark ? "sonora_dark" : "sonora_light" : mode); IsDark = Current.Dark;
+        if (mode is "System" or ThemeCatalog.FollowCover) try { using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); dark = (int?)key?.GetValue("AppsUseLightTheme") == 0; } catch { }
+        ApplyPalette(mode == ThemeCatalog.FollowCover ? CoverTheme(dark) :
+            ThemeCatalog.Get(mode == "System" ? dark ? "sonora_dark" : "sonora_light" : mode));
+    }
+    private static ColorTheme CoverTheme(bool dark)
+    {
+        // Take the hue from the song, but keep surface and text lightness stable.
+        CoverPalette.ToHsl(_artwork.Primary ?? Color.FromRgb(81, 131, 170), out double hue, out double saturation, out _);
+        string Tone(double chroma, double lightness)
+        {
+            var c = CoverPalette.FromHsl(hue, chroma, lightness);
+            return $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        }
+        double accent = Math.Clamp(saturation, .44, .73);
+        string background = Tone(dark ? .24 : .40, dark ? .10 : .96);
+        return new(ThemeCatalog.FollowCover, ThemeCatalog.FollowName, background, background,
+            Tone(.20, dark ? .14 : .985), Tone(.18, dark ? .18 : .99),
+            Tone(accent, dark ? .72 : .42), Tone(accent, dark ? .78 : .36),
+            Tone(.34, dark ? .22 : .89), Tone(.18, dark ? .30 : .84),
+            Tone(.22, dark ? .94 : .18), Tone(.13, dark ? .72 : .39), dark);
+    }
+    private static void ApplyPalette(ColorTheme palette, bool fade = false)
+    {
+        var resources = Application.Current.Resources;
+        // Sample the animated values, so a skip mid-fade starts where the last frame left off.
+        var previous = fade ? resources.Keys.OfType<string>()
+            .Where(key => key.EndsWith("Brush", StringComparison.Ordinal) && resources[key] is SolidColorBrush)
+            .ToDictionary(key => key, key => ((SolidColorBrush)resources[key]).Color) : null;
+        var oldSleeve = fade ? resources["SleeveBrush"] as LinearGradientBrush : null;
+        Current = palette;
+        IsDark = Current.Dark;
         var colors = new[] { Current.Background, Current.Surface, Current.Text, Current.Muted, Current.Border, Current.Selected, Current.Accent };
         string[] extraKeys = ["HeaderBrush", "SidebarBrush", "QueueBrush", "SelectedBrush", "QualityBrush"];
         string[] extraColors = [Current.Background, Current.Sidebar, Current.Sidebar, Current.Selected, Current.Muted];
@@ -23,6 +69,17 @@ public static class Theme
         Application.Current.Resources["TableHeaderBrush"] = new SolidColorBrush(Blend(Parse(Current.Background), Parse(Current.Text), IsDark ? .04 : .025));
         Application.Current.Resources["PopoverBrush"] = new SolidColorBrush(Parse(Current.Surface));
         Application.Current.Resources["SubtleBrush"] = new SolidColorBrush(Blend(Parse(Current.Background), Parse(Current.Text), IsDark ? .07 : .04));
+        // Keep buttons neutral even when the cover changes the accent and backdrop.
+        void ButtonColor(string key, string light, string dark)
+        {
+            var brush = new SolidColorBrush(Parse(IsDark ? dark : light));
+            brush.Freeze();
+            Application.Current.Resources[key] = brush;
+        }
+        Application.Current.Resources["ButtonBrush"] = Brushes.Transparent;
+        ButtonColor("ButtonHoverBrush", "#DDE1E7", "#484C54");
+        ButtonColor("ButtonPressedBrush", "#CDD2DA", "#555B65");
+        ButtonColor("SliderTrackBrush", "#351C2433", "#47E4E9F2");
         Application.Current.Resources[System.Windows.SystemColors.ControlBrushKey] = new SolidColorBrush(Parse(Current.Surface));
         Application.Current.Resources["MutedBrush"] = new SolidColorBrush(Readable(Parse(Current.Muted), Parse(Current.Background), Parse(Current.Surface), Parse(Current.Selected)));
         // Transparent materials use independently tuned light and dark tints.
@@ -34,17 +91,73 @@ public static class Theme
         }
         Material("PrismPane", IsDark ? "#46141E2C" : "#61FFFFFF", IsDark ? "#59101A29" : "#29EDF5FF");
         Material("PrismInput", IsDark ? "#9B0D1520" : "#ADFFFFFF", IsDark ? "#7B1F2533" : "#70F6FCFF");
-        Material("PrismChoice", IsDark ? "#55306F83" : "#C8FFFFFF", IsDark ? "#49454785" : "#7BAEE4F3");
-        Material("PrismTint", IsDark ? "#222AB6B5" : "#408EEAD7", IsDark ? "#23564EBC" : "#32AAB3FF");
         ApplyAccent();
+        if (previous != null)
+        {
+            foreach (var (key, start) in previous)
+            {
+                if (resources[key] is not SolidColorBrush brush || brush.Color == start) continue;
+                var target = brush.Clone();
+                Fade(target, SolidColorBrush.ColorProperty, start, target.Color);
+                resources[key] = target;
+            }
+            if (oldSleeve != null && resources["SleeveBrush"] is LinearGradientBrush sleeve)
+            {
+                var target = sleeve.Clone();
+                for (int i = 0; i < Math.Min(oldSleeve.GradientStops.Count, target.GradientStops.Count); i++)
+                {
+                    var stop = target.GradientStops[i];
+                    Fade(stop, GradientStop.ColorProperty, oldSleeve.GradientStops[i].Color, stop.Color);
+                }
+                resources["SleeveBrush"] = target;
+            }
+            CoverTransition?.Invoke();
+            return;
+        }
         foreach (var window in Application.Current.Windows.Cast<System.Windows.Window>()) WindowAppearance.Apply(window);
         Updated?.Invoke();
     }
+    private static void Fade(Animatable target, System.Windows.DependencyProperty property, Color from, Color to)
+    {
+        // Publish the starting colour immediately, even before WPF's next tick.
+        target.SetValue(property, from);
+        var animation = new ColorAnimation(from, to, FadeDuration)
+            { EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+        animation.Completed += (_, _) =>
+        {
+            target.SetValue(property, to);
+            target.BeginAnimation(property, null);
+        };
+        target.BeginAnimation(property, animation);
+    }
+    private static System.Windows.Threading.DispatcherTimer? _missingCover;
     public static void SetCoverAccent(System.Windows.Media.Imaging.BitmapSource? cover, bool enabled)
     {
-        _artwork = cover == null ? default : CoverPalette.Sample(cover);
+        _missingCover?.Stop();
+        _missingCover = null;
+        // Cover is briefly null between two tracks, even on a cache hit.
+        if (cover == null && FollowsCover && _artwork.Primary.HasValue)
+        {
+            var timer = _missingCover = new() { Interval = TimeSpan.FromMilliseconds(350) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (_missingCover != timer) return;
+                _missingCover = null;
+                UpdateArtwork(default, enabled);
+            };
+            timer.Start();
+            return;
+        }
+        UpdateArtwork(cover == null ? default : CoverPalette.Sample(cover), enabled);
+    }
+    private static void UpdateArtwork(ArtworkPalette artwork, bool enabled)
+    {
+        bool changed = _artwork != artwork;
+        _artwork = artwork;
         _coverAccent = enabled ? _artwork.Primary : null;
-        ApplyAccent();
+        if (!FollowsCover) ApplyAccent();
+        else if (changed) ApplyPalette(CoverTheme(IsDark), CanAnimate);
     }
     private static void ApplyAccent()
     {
@@ -66,7 +179,7 @@ public static class Theme
         Set("DockEdgeBrush", edge);
         Set("SleeveIconBrush", Readable(vivid, Parse(Current.Surface), Parse(Current.Selected)));
         Color fill;
-        if (_coverAccent is not Color c)
+        if (FollowsCover || _coverAccent is not Color c)
         {
             Application.Current.Resources["AccentBrush"] = new SolidColorBrush(Readable(Parse(Current.Accent), Parse(Current.Background), Parse(Current.Surface), Parse(Current.Selected)));
             Application.Current.Resources["SelectedBrush"] = new SolidColorBrush(Parse(Current.Selected));

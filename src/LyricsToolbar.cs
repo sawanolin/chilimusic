@@ -36,7 +36,26 @@ internal sealed class LyricsToolbar : WrapPanel
         _language.Width = 78; _language.Height = 32;
         var translation = new System.Windows.Controls.Primitives.ToggleButton { Content = "翻译", Width = 62, Height = 32, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 3, 10, 4), FontSize = 12, ToolTip = "显示 / 隐藏译文" }; _translation = translation;
         translation.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, new Binding("ShowLyricTranslation") { Mode = BindingMode.TwoWay });
-        var border = new FrameworkElementFactory(typeof(Border), "Pill"); border.SetValue(Border.CornerRadiusProperty, new CornerRadius(16)); border.SetValue(Border.BorderThicknessProperty, new Thickness(1)); border.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); border.SetResourceReference(Border.BackgroundProperty, "BackgroundBrush"); var label = new FrameworkElementFactory(typeof(ContentPresenter)); label.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center); label.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center); border.AppendChild(label); var template = new ControlTemplate(typeof(System.Windows.Controls.Primitives.ToggleButton)) { VisualTree = border }; var selected = new Trigger { Property = System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, Value = true }; selected.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("SelectedBrush"), "Pill")); template.Triggers.Add(selected); translation.Template = template; translation.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextBrush"); Children.Add(translation);
+        var border = new FrameworkElementFactory(typeof(Border), "Pill");
+        border.SetValue(Border.CornerRadiusProperty, UiCorners.Standard);
+        border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        var label = new FrameworkElementFactory(typeof(ContentPresenter));
+        label.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        label.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(label);
+        var template = new ControlTemplate(typeof(System.Windows.Controls.Primitives.ToggleButton)) { VisualTree = border };
+        var selected = new Trigger { Property = System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, Value = true };
+        selected.Setters.Add(new Setter(Button.FontWeightProperty, FontWeights.Bold));
+        template.Triggers.Add(selected);
+        foreach (var (property, brush) in new[] { (IsMouseOverProperty, "ButtonHoverBrush"), (Button.IsPressedProperty, "ButtonPressedBrush") })
+        {
+            var trigger = new Trigger { Property = property, Value = true };
+            trigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension(brush), "Pill"));
+            template.Triggers.Add(trigger);
+        }
+        translation.Template = template;
+        translation.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextBrush");
+        Children.Add(translation);
         Button Icon(string glyph, string tip, Action action) { var button = new Button { Content = glyph, Width = 32, Height = 32, FontSize = 17, Padding = new Thickness(0), Margin = new Thickness(0, 3, 4, 4), ToolTip = tip }; button.SetResourceReference(StyleProperty, "IconButton"); button.Click += (_, _) => action(); Children.Add(button); return button; }
         var menu = new ContextMenu(); void Item(string text, Action action) { var item = new MenuItem { Header = text }; item.Click += (_, _) => action(); menu.Items.Add(item); }
         Item("匹配歌词", () => ((App)Application.Current).ShowLyricsMatch()); Item("导入 LRC", Import); Item("桌面歌词", () => ((App)Application.Current).ToggleDesktopLyrics()); menu.Items.Add(new Separator()); var offset = new MenuItem { IsEnabled = false }; menu.Items.Add(offset); Item("提前 0.25 秒", () => vm.LyricOffset += .25); Item("延后 0.25 秒", () => vm.LyricOffset -= .25); Item("重置偏移", () => vm.LyricOffset = 0); menu.Opened += (_, _) => offset.Header = $"歌词偏移：{vm.LyricOffset:+0.00;-0.00;0.00} 秒";

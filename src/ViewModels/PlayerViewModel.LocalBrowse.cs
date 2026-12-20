@@ -10,11 +10,36 @@ public sealed partial class PlayerViewModel
     {
         "local-album" => _localTracks.Where(t => LocalAlbumId(t) == item.Id || item.Id.Length != 76 && t.Album == item.Title),
         "local-artist" => _localTracks.Where(t => t.ArtistNames.Contains(item.Title, StringComparer.CurrentCultureIgnoreCase)),
-        "local-genre" => _localTracks.Where(t => t.Genre == item.Title),
-        "local-year" => _localTracks.Where(t => t.Year.ToString() == item.Title),
-        "local-folder" => _localTracks.Where(t => Path.GetDirectoryName(t.LocalPath) == item.Title),
+        "local-genre" => _localTracks.Where(t => GenreName(t) == item.Title),
+        "local-year" => _localTracks.Where(t => YearName(t) == item.Title),
+        "local-folder" => _localTracks.Where(t => string.Equals(Path.GetDirectoryName(t.LocalPath), item.Title, StringComparison.OrdinalIgnoreCase)),
         _ => []
     };
+    private static string YearName(Track track) => track.Year > 0 ? track.Year.ToString() : "未知年份";
+    private static string GenreName(Track track) => string.IsNullOrWhiteSpace(track.Genre) ? "未知流派" : track.Genre;
+
+    private static LibraryItem FolderItem(string path, string? subtitle = null, IEnumerable<Track>? songs = null) =>
+        new("local:文件夹:" + path, path, subtitle ?? "文件夹", "local-folder")
+        {
+            GroupTracks = songs?.ToArray(),
+            LocalCoverPath = songs?.FirstOrDefault(t => t.EmbeddedCoverPath != null)?.EmbeddedCoverPath
+        };
+
+    private static string FolderPrefix(string path) => Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar;
+
+    private IEnumerable<LibraryItem> ChildFolders(string folder)
+    {
+        // Derive immediate children solely from the music index. Never enumerate
+        // unrelated files, including when the user clicks a drive or share root.
+        string prefix = FolderPrefix(folder);
+        return _localTracks.Where(t => t.LocalPath?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) == true)
+            .Select(t => (Song: t, End: t.LocalPath!.IndexOf(Path.DirectorySeparatorChar, prefix.Length)))
+            .Where(entry => entry.End > prefix.Length)
+            .GroupBy(entry => entry.Song.LocalPath![..entry.End], entry => entry.Song, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key)
+            .Select(g => FolderItem(g.Key, $"{g.Count()} 首歌曲", g));
+    }
+
     private bool FetchLocalPage(List<Track> tracks, List<LibraryItem> items, out bool more)
     {
         more = false;
@@ -26,7 +51,22 @@ public sealed partial class PlayerViewModel
         bool detail = _browseItem?.Kind is "local-album" or "local-artist" or "local-genre" or "local-year" or "local-folder";
         bool local = IsLocalCatalog && Section is "所有歌曲" or "最近添加" or "专辑" or "歌手" or "流派" or "年份" or "文件夹" or "最近播放" or "收藏" or "随机" || Section == "本地音乐" && LocalView != "歌曲";
         if (!detail && (!local || _browseItem != null)) return false;
-        if (detail) { var all = LocalItemTracks(_browseItem!).OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ThenBy(t => t.Title).ToList(); tracks.AddRange(_browseItem!.Kind == "local-album" ? all : all.Skip(_songOffset).Take(PageSize)); _songOffset += tracks.Count; more = _songOffset < all.Count; return true; }
+        if (detail)
+        {
+            var item = _browseItem!;
+            var all = LocalItemTracks(item).OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ThenBy(t => t.Title).ToList();
+            tracks.AddRange(item.Kind == "local-album" ? all : all.Skip(_songOffset).Take(PageSize));
+            _songOffset += tracks.Count;
+            more = _songOffset < all.Count;
+            if (item.Kind == "local-folder")
+            {
+                var folders = ChildFolders(item.Title).ToList();
+                items.AddRange(folders.Skip(_albumOffset).Take(PageSize));
+                _albumOffset += items.Count;
+                more |= _albumOffset < folders.Count;
+            }
+            return true;
+        }
         string view = Section == "本地音乐" ? LocalView : Section;
         if (view is "最近播放") { tracks.AddRange(ListeningHistory.Where(h => h.Track.IsLocal).Select(h => h.Track).DistinctBy(t => t.Id)); return true; }
         var source = _localTracks.AsEnumerable();
@@ -37,11 +77,32 @@ public sealed partial class PlayerViewModel
             {
                 "专辑" => source.GroupBy(t => LocalAlbumId(t)),
                 "歌手" => source.SelectMany(t => t.ArtistNames.Select(a => (Name: a, Track: t))).GroupBy(p => p.Name, p => p.Track),
-                "流派" => source.GroupBy(t => string.IsNullOrWhiteSpace(t.Genre) ? "未知流派" : t.Genre),
-                "年份" => source.GroupBy(t => t.Year.ToString()),
-                _ => source.GroupBy(t => Path.GetDirectoryName(t.LocalPath) ?? "")
+                "流派" => source.GroupBy(GenreName),
+                "年份" => source.GroupBy(YearName),
+                _ => source.GroupBy(t => Path.GetDirectoryName(t.LocalPath) ?? "", StringComparer.OrdinalIgnoreCase)
             };
-            var all = groups.Select(g => new LibraryItem(view == "专辑" ? g.Key : "local:" + view + ":" + g.Key, view == "专辑" ? g.First().Album : g.Key, view == "专辑" ? $"{(g.First().AlbumArtist.Length > 0 ? g.First().AlbumArtist : g.First().Artist)} · {g.First().Year} · {g.Count()} 首" : $"{g.Count()} 首歌曲", view switch { "专辑" => "local-album", "歌手" => "local-artist", "流派" => "local-genre", "年份" => "local-year", _ => "local-folder" }) { LocalCoverPath = g.FirstOrDefault(t => t.EmbeddedCoverPath != null)?.EmbeddedCoverPath }).OrderBy(i => i.Title).ToList();
+            string kind = view switch
+            {
+                "专辑" => "local-album", "歌手" => "local-artist", "流派" => "local-genre",
+                "年份" => "local-year", _ => "local-folder"
+            };
+            var all = groups.Select(g =>
+            {
+                if (view == "文件夹")
+                    return FolderItem(g.Key, $"{g.Count()} 首歌曲 · {Path.GetDirectoryName(g.Key)}", g);
+                var first = g.First();
+                string title = view == "专辑" ? first.Album : g.Key;
+                string id = view == "专辑" ? g.Key : "local:" + view + ":" + g.Key;
+                string subtitle = view == "专辑"
+                    ? string.Join(" · ", new[] { first.AlbumArtist.Length > 0 ? first.AlbumArtist : first.Artist,
+                        first.Year > 0 ? first.Year.ToString() : "", $"{g.Count()} 首" }.Where(v => v.Length > 0))
+                    : $"{g.Count()} 首歌曲";
+                return new LibraryItem(id, title, subtitle, kind)
+                {
+                    GroupTracks = g.ToArray(),
+                    LocalCoverPath = g.FirstOrDefault(t => t.EmbeddedCoverPath != null)?.EmbeddedCoverPath
+                };
+            }).OrderBy(i => i.Title).ToList();
             items.AddRange(all.Skip(_albumOffset).Take(PageSize)); _albumOffset += items.Count; more = _albumOffset < all.Count; return true;
         }
         var songs = (view == "最近添加" ? source.OrderByDescending(t => t.FileModifiedUtc) : view == "随机" ? source.OrderBy(t => t.Id) : source.OrderBy(t => t.Album).ThenBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber)).ToList();
@@ -73,11 +134,11 @@ public sealed partial class PlayerViewModel
             var albums = _localTracks.Where(t => t.Album.Length > 0 && Contains(t.Album,query))
                 .GroupBy(LocalAlbumId).Select(g => new LibraryItem(g.Key,g.First().Album,
                     string.Join(" / ",g.Select(t => t.Artist).Distinct()),"local-album")
-                    { LocalCoverPath = g.FirstOrDefault(t => t.EmbeddedCoverPath != null)?.EmbeddedCoverPath }).ToList();
+                    { GroupTracks = g.ToArray(), LocalCoverPath = g.FirstOrDefault(t => t.EmbeddedCoverPath != null)?.EmbeddedCoverPath }).ToList();
             var artists = _localTracks.SelectMany(t => t.ArtistNames.Select(name => (name,t)))
                 .Where(pair => Contains(pair.name,query)).GroupBy(pair => pair.name)
                 .Select(g => new LibraryItem("local:歌手:" + g.Key,g.Key,$"{g.Count()} 首歌曲","local-artist")
-                    { LocalCoverPath = g.Select(p=>p.t.EmbeddedCoverPath).FirstOrDefault(path=>path!=null) }).ToList();
+                    { GroupTracks = g.Select(p => p.t).ToArray(), LocalCoverPath = g.Select(p=>p.t.EmbeddedCoverPath).FirstOrDefault(path=>path!=null) }).ToList();
             items.AddRange(albums.Skip(albumOffset).Take(30));
             items.AddRange(artists.Skip(artistOffset).Take(30));
             more |= albums.Count > albumOffset + 30 || artists.Count > artistOffset + 30;

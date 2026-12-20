@@ -9,4 +9,5 @@ internal sealed record BrowseState(string Section, string Query, LibraryItem? It
     string Navigation, string Format, string Artist, string Album, string Category,
     string Sort, Track[] Songs, LibraryItem[] Albums,
     int SongOffset, int AlbumOffset, int ArtistOffset, bool HasMore, bool WasLoading,
-    BrowseViewport Viewport, string LocalView = "歌曲", SortDescription[]? TrackSort = null);
+    BrowseViewport Viewport, string LocalView = "歌曲", SortDescription[]? TrackSort = null,
+    string SearchScope = "当前来源");

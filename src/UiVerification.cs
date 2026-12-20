@@ -97,7 +97,7 @@ public static class UiVerification
                 var label = (System.Windows.Controls.TextBlock)badge.Child;
                 var text = new FormattedText(label.Text, System.Globalization.CultureInfo.CurrentCulture, System.Windows.FlowDirection.LeftToRight, new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch), label.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(label).PixelsPerDip);
                 if (label.ActualWidth + .1 < text.Width) throw new InvalidOperationException($"Quality label width clipped {label.Text}: {label.ActualWidth} < {text.Width}");
-                if (label.ActualHeight + .1 < text.Height) throw new InvalidOperationException("Quality label clipped");
+                if (label.ActualHeight + .1 < text.Height) throw new InvalidOperationException($"Quality label height clipped {label.Text}: {label.ActualHeight} < {text.Height}");
                 foreach (double scale in new[] { 1d, 1.25d, 1.5d, 2d })
                 {
                     var bitmap = new RenderTargetBitmap((int)Math.Ceiling(main.ActualWidth * scale), (int)Math.Ceiling(main.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32); bitmap.Render(main);
@@ -112,8 +112,28 @@ public static class UiVerification
     }
     private static T? Find<T>(DependencyObject root) where T : DependencyObject => FindAll<T>(root).FirstOrDefault();
     internal static IEnumerable<T> FindAll<T>(DependencyObject root) where T : DependencyObject { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) { var child = VisualTreeHelper.GetChild(root, i); if (child is T t) yield return t; foreach (var nested in FindAll<T>(child)) yield return nested; } }
-    internal static void Capture(FrameworkElement window, string path)
+    internal static void Capture(FrameworkElement window, string path, FrameworkElement? overlay = null)
     {
-        window.UpdateLayout(); var dpi = VisualTreeHelper.GetDpi(window); var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32); bitmap.Render(window); var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap)); using var file = File.Create(path); encoder.Save(file);
+        window.UpdateLayout();
+        var dpi = VisualTreeHelper.GetDpi(window);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        bitmap.Render(window);
+        // A Popup owns a separate HWND. Use its measured screen position so the
+        // render includes the popup without capturing any other desktop content.
+        if (overlay != null)
+        {
+            overlay.UpdateLayout();
+            var origin = window.PointFromScreen(overlay.PointToScreen(new Point()));
+            var end = window.PointFromScreen(overlay.PointToScreen(new Point(overlay.ActualWidth, overlay.ActualHeight)));
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+                dc.DrawRectangle(new VisualBrush(overlay), null, new Rect(origin, end));
+            bitmap.Render(visual);
+        }
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(path);
+        encoder.Save(file);
     }
 }

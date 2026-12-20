@@ -16,7 +16,8 @@ internal static class UiFactory
     public static StackPanel Toolbar(params UIElement[] items) { var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 10) }; foreach (var item in items) row.Children.Add(item); return row; }
     public static Button More(params (string Text, Action Action, Func<bool>? Enabled)[] actions)
     {
-        var button = Button("···", () => { }); button.Width = 34; button.Padding = new Thickness(0); button.FontSize = 18; button.ToolTip = "更多操作";
+        var button = new Button { Content = "\uE712", Width = 34, Height = 34, Margin = new Thickness(0, 4, 7, 5), ToolTip = "更多操作" };
+        button.SetResourceReference(FrameworkElement.StyleProperty, "IconButton");
         button.Click += (_, _) => { var menu = new ContextMenu(); foreach (var entry in actions) { var item = new MenuItem { Header = entry.Text, IsEnabled = entry.Enabled?.Invoke() ?? true }; item.Click += (_, _) => entry.Action(); menu.Items.Add(item); } menu.PlacementTarget = button; menu.IsOpen = true; }; return button;
     }
     public static void MakeVertical(Slider slider)
@@ -39,7 +40,7 @@ internal static class UiFactory
         list.BorderThickness = new Thickness(0);
         if (showSurface)
         {
-            var panel = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(5), Child = list };
+            var panel = new Border { CornerRadius = UiCorners.Standard, Padding = new Thickness(5), Child = list };
             panel.SetResourceReference(Border.BackgroundProperty,"PrismPane");
             grid.Children.Add(panel);
         }
@@ -61,7 +62,7 @@ internal static class UiFactory
     public static Border Card(string heading, params UIElement[] children)
     {
         var panel = new StackPanel(); panel.Children.Add(new TextBlock { Text = heading, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 10) }); foreach (var child in children) panel.Children.Add(child);
-        var border = new Border { CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(0), Padding = new Thickness(20), Margin = new Thickness(0, 0, 0, 20), Child = panel }; border.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); border.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); return border;
+        var border = new Border { CornerRadius = UiCorners.Standard, BorderThickness = new Thickness(0), Padding = new Thickness(20), Margin = new Thickness(0, 0, 0, 20), Child = panel }; border.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); border.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); return border;
     }
 }
 
@@ -74,7 +75,7 @@ internal class DialogShell : Window
         Title = "chilimusic · " + title; Width = width; Height = height; MinWidth = Math.Min(width, 460); MinHeight = 400; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(ForegroundProperty, "TextBrush"); SetResourceReference(FontFamilyProperty, "AppFont"); FontSize = 12;
         WindowChrome.SetWindowChrome(this, new() { CaptionHeight = 44, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
-        var root = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1) }; root.SetResourceReference(Border.BackgroundProperty, "BackgroundBrush"); root.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+        var root = new Border { CornerRadius = UiCorners.Standard, BorderThickness = new Thickness(1) }; root.SetResourceReference(Border.BackgroundProperty, "BackgroundBrush"); root.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
         var grid = new Grid(); var background = new CoverAtmosphere { FullWindow = true }; Grid.SetRowSpan(background, 2); grid.Children.Add(background); grid.RowDefinitions.Add(new() { Height = new GridLength(44) }); grid.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         var header = new DockPanel { Margin = new Thickness(20, 0, 12, 0) }; var close = UiFactory.Button("\uE8BB", Close); close.SetResourceReference(FrameworkElement.StyleProperty, "IconButton"); close.Width = 30; close.Height = 30; close.Padding = new Thickness(0); close.Margin = new Thickness(0); close.FontSize = 14; close.ToolTip = "关闭"; WindowChrome.SetIsHitTestVisibleInChrome(close, true); DockPanel.SetDock(close, Dock.Right); header.Children.Add(close); HeaderTitle = new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center }; header.Children.Add(HeaderTitle);
         grid.Children.Add(header); Grid.SetRow(Body, 1); grid.Children.Add(Body); root.Child = grid; Content = root; WindowAppearance.Attach(this);

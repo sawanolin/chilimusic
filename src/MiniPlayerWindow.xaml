@@ -4,15 +4,6 @@
   <Style x:Key="MiniAction" TargetType="Button" BasedOn="{StaticResource IconButton}">
    <Setter Property="Width" Value="28"/><Setter Property="Height" Value="28"/>
    <Setter Property="Margin" Value="1,0"/><Setter Property="FontSize" Value="14"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <local:GlassSurface x:Name="Surface" CornerRadius="9" Background="{TemplateBinding Background}">
-     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-    </local:GlassSurface>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter TargetName="Surface" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger>
-     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".6"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
   </Style>
  </Window.Resources>
  <Grid x:Name="Frame" Background="Transparent" MouseLeftButtonDown="DragSurface">
@@ -22,7 +13,7 @@
     <Border.Background><ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill"/></Border.Background>
     <Border.Effect><BlurEffect x:Name="MistBlur" Radius="32" RenderingBias="Performance"/></Border.Effect>
    </Border>
-   <Border x:Name="FrameEdge" BorderBrush="{DynamicResource DockEdgeBrush}" BorderThickness="1" CornerRadius="18"/>
+   <Border x:Name="FrameEdge" BorderBrush="{DynamicResource DockEdgeBrush}" BorderThickness="1" CornerRadius="{x:Static local:UiCorners.Standard}"/>
   </Grid>
   <StackPanel Margin="16,15,16,13">
    <Grid>
@@ -42,12 +33,12 @@
     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
      <Button x:Name="Appearance" Style="{StaticResource MiniAction}" Click="AppearanceClick" Content="&#xE790;" ToolTip="透明度与封面柔化"/>
      <Button x:Name="Pin" Style="{StaticResource MiniAction}" Content="&#xE718;" Click="PinClick" ToolTip="固定在最前面"/>
-     <Button x:Name="ExpandButton" Style="{StaticResource MiniAction}" ContentTemplate="{x:Null}" Click="Expand" ToolTip="完整播放器">
+     <Button x:Name="ExpandButton" Style="{StaticResource MiniAction}" ContentTemplate="{x:Null}" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="Expand" ToolTip="完整播放器">
       <Path Data="M0,5 V0 H5 M0,0 L5,5 M13,8 V13 H8 M13,13 L8,8" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin=".5,.5"><Path.RenderTransform><ScaleTransform ScaleX="-1"/></Path.RenderTransform></Path>
      </Button>
     </StackPanel>
    </Grid>
-   <Border x:Name="AppearancePanel" Visibility="Collapsed" CornerRadius="10" Margin="0,10,0,0" Background="{DynamicResource SurfaceBrush}" Padding="12,6">
+   <Border x:Name="AppearancePanel" Visibility="Collapsed" CornerRadius="{x:Static local:UiCorners.Standard}" Margin="0,10,0,0" Background="{DynamicResource SurfaceBrush}" Padding="12,6">
     <Grid>
      <Grid.ColumnDefinitions><ColumnDefinition Width="56"/><ColumnDefinition/><ColumnDefinition Width="42"/></Grid.ColumnDefinitions>
      <Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition Height="28"/></Grid.RowDefinitions>
@@ -60,7 +51,7 @@
     </Grid>
    </Border>
    <local:PlayerBar x:Name="MiniTransport" Margin="0,9,0,0" ShowUtilities="False"/>
-  <Border Style="{StaticResource WhenTrackSelected}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,9,0,0" Padding="0,7,0,0"><DockPanel><Button Content="{Binding FavoriteGlyph}" Command="{Binding FavoriteCommand}" Style="{StaticResource IconButton}" Width="26" Height="24" FontFamily="Segoe UI Symbol" FontSize="18" ToolTip="收藏"/><Button Content="&#xE8F1;" Click="QueueClick" ToolTip="队列" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14"/><Button Content="&#xE767;" Command="{Binding MuteCommand}" ToolTip="{Binding MuteText}" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14"/><Button Content="&#xE713;" Click="SettingsClick" ToolTip="设置" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14" DockPanel.Dock="Right"/><Button Content="&#xE721;" Click="SearchClick" ToolTip="搜索" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14" DockPanel.Dock="Right"/><Slider Value="{Binding Volume,Mode=TwoWay}" Minimum="0" Maximum="100" Margin="5,0" VerticalAlignment="Center" PreviewMouseWheel="VolumeWheel"/></DockPanel></Border>
+  <Border Style="{StaticResource WhenTrackSelected}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,9,0,0" Padding="0,7,0,0"><DockPanel><Button Content="{Binding FavoriteGlyph}" Command="{Binding FavoriteCommand}" Style="{StaticResource IconButton}" Width="26" Height="24" FontFamily="Segoe UI Symbol" FontSize="18" ToolTip="收藏"/><Button Content="&#xE8F1;" Click="QueueClick" ToolTip="队列" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14"/><Button Style="{StaticResource MuteButton}" Width="24" Height="24" FontSize="14"/><Button Content="&#xE713;" Click="SettingsClick" ToolTip="设置" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14" DockPanel.Dock="Right"/><Button Content="&#xE721;" Click="SearchClick" ToolTip="搜索" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="14" DockPanel.Dock="Right"/><local:VolumeSlider Margin="5,0"/></DockPanel></Border>
   <TextBlock x:Name="LyricSlot" Text="{Binding LyricText}" Height="18" FontSize="11" TextAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,7,0,0" ToolTip="{Binding LyricText}" Style="{StaticResource WhenTrackSelected}"/>
   <TextBlock Visibility="{Binding HasStatusError,Converter={StaticResource BoolVisible}}" Text="{Binding Status}" Foreground="{DynamicResource MutedBrush}" FontSize="9" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}"/>
  </StackPanel></Grid>

@@ -6,26 +6,14 @@
  KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
  <Window.Resources>
   <Style x:Key="TrayIcon" TargetType="Button" BasedOn="{StaticResource IconButton}">
-   <Setter Property="Foreground" Value="White"/>
    <Setter Property="Width" Value="36"/><Setter Property="Height" Value="36"/>
-   <Setter Property="Template"><Setter.Value>
-    <ControlTemplate TargetType="Button">
-     <local:GlassSurface x:Name="Hit" CornerRadius="18" Background="Transparent">
-      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-     </local:GlassSurface>
-     <ControlTemplate.Triggers>
-      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hit" Property="Background" Value="#26FFFFFF"/></Trigger>
-      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hit" Property="Background" Value="#50FFFFFF"/></Trigger>
-     </ControlTemplate.Triggers>
-    </ControlTemplate>
-   </Setter.Value></Setter>
   </Style>
  </Window.Resources>
- <Border Margin="10" CornerRadius="20" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource DockEdgeBrush}" BorderThickness="1">
+ <Border Margin="10" CornerRadius="{x:Static local:UiCorners.Standard}" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource DockEdgeBrush}" BorderThickness="1">
   <Border.Effect><DropShadowEffect ShadowDepth="2" BlurRadius="14" Opacity=".26"/></Border.Effect>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
    <StackPanel Margin="9">
-    <Border CornerRadius="14" Background="{DynamicResource SleeveBrush}">
+    <Border CornerRadius="{x:Static local:UiCorners.Standard}" Background="{DynamicResource SleeveBrush}">
      <Grid>
       <Canvas ClipToBounds="True" Opacity=".13" IsHitTestVisible="False">
        <Canvas.OpacityMask><LinearGradientBrush StartPoint=".2,0" EndPoint="1,.15"><GradientStop Color="Transparent"/><GradientStop Color="White" Offset=".62"/><GradientStop Color="Transparent" Offset="1"/></LinearGradientBrush></Canvas.OpacityMask>
@@ -70,12 +58,7 @@
        <Button HorizontalAlignment="Left" Style="{StaticResource TrayIcon}" Content="{Binding FavoriteGlyph}" FontFamily="Segoe UI Symbol" Command="{Binding FavoriteCommand}" FontSize="20" ToolTip="收藏 / 取消收藏"/>
        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
         <Button Style="{StaticResource TrayIcon}" Content="&#xE892;" Command="{Binding PreviousCommand}" ToolTip="上一首"/>
-        <Button Style="{StaticResource CirclePlay}" Background="White" Foreground="#142033" Margin="12,3" Content="{Binding PlayIcon}" Command="{Binding ToggleCommand}" ToolTip="播放 / 暂停">
-         <Button.Resources>
-          <SolidColorBrush x:Key="AccentHoverBrush" Color="#E1F3FF"/>
-          <SolidColorBrush x:Key="AccentPressedBrush" Color="#C4E4FC"/>
-         </Button.Resources>
-        </Button>
+        <Button Style="{StaticResource CirclePlay}" Margin="12,3" Content="{Binding PlayIcon}" Command="{Binding ToggleCommand}" ToolTip="播放 / 暂停"/>
         <Button Style="{StaticResource TrayIcon}" Content="&#xE893;" Command="{Binding NextCommand}" ToolTip="下一首"/>
        </StackPanel>
        <Button HorizontalAlignment="Right" Style="{StaticResource TrayIcon}" Content="{Binding ModeIcon}" Command="{Binding ModeCommand}" ToolTip="{Binding ModeText}"/>

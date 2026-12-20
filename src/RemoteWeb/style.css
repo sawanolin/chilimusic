@@ -74,7 +74,7 @@ select {
   color: inherit;
   border: 0;
   min-height: 44px;
-  border-radius: 14px;
+  border-radius: 10px;
   min-width: 0;
 }
 button,
@@ -249,7 +249,7 @@ header {
 .card,
 .pair {
   background: color-mix(in srgb, var(--surface) 75%, transparent);
-  border-radius: 23px;
+  border-radius: 10px;
   padding: 18px;
   box-shadow: 0 4px 28px #16031d04;
 }
@@ -267,7 +267,7 @@ header {
   margin: 0 auto 18px;
   color: var(--accent-text);
   background: var(--selected);
-  border-radius: 23px;
+  border-radius: 10px;
 }
 .pair-mark svg {
   width: 34px;
@@ -304,7 +304,7 @@ header {
   background: color-mix(in srgb, var(--surface) 86%, transparent);
   backdrop-filter: blur(28px);
   -webkit-backdrop-filter: blur(28px);
-  border-radius: 26px 26px 0 0;
+  border-radius: 10px 10px 0 0;
   box-shadow: 0 -1px 26px #12052309;
 }
 .tabs button {
@@ -330,7 +330,7 @@ header {
 .segment {
   flex: 1;
   gap: 3px;
-  border-radius: 16px;
+  border-radius: 10px;
   padding: 4px;
   background: var(--shade);
   box-shadow: none;
@@ -346,7 +346,7 @@ header {
 .segment .active {
   background: var(--surface);
   box-shadow: 0 2px 8px #11092309;
-  border-radius: 12px;
+  border-radius: 10px;
 }
 .lyrics-toggle {
   min-width: 66px;
@@ -360,7 +360,7 @@ header {
   width: min(84%, 39svh, 368px);
   aspect-ratio: 1;
   margin: 0 auto clamp(20px, 3.5vh, 34px);
-  border-radius: 8%;
+  border-radius: 10px;
   overflow: hidden;
   box-shadow:
     0 16px 36px -14px #1907294a,
@@ -504,7 +504,7 @@ header {
   flex: none;
   background: var(--selected);
   color: var(--accent-text);
-  border-radius: 13px;
+  border-radius: 10px;
   overflow: hidden;
 }
 .current .song-title {
@@ -569,7 +569,7 @@ footer {
   color: var(--bg);
   font-size: 14px;
   padding: 12px 22px;
-  border-radius: 19px;
+  border-radius: 10px;
 }
 .lyrics-mode #player .volume,
 .lyrics-mode .next-card,
@@ -779,7 +779,7 @@ footer {
   background: color-mix(in srgb, var(--surface) 72%, transparent);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
-  border-radius: 24px;
+  border-radius: 10px;
 }
 .wall-head button {
   pointer-events: auto;
@@ -848,7 +848,7 @@ footer {
   width: 46px;
   min-height: 28px;
   background: var(--border);
-  border-radius: 18px;
+  border-radius: 10px;
 }
 #exclusive:checked {
   background: var(--accent);
@@ -876,7 +876,7 @@ footer {
 .channels > div {
   padding: 14px;
   background: var(--shade);
-  border-radius: 15px;
+  border-radius: 10px;
   color: var(--muted);
   font-size: 13px;
 }
@@ -946,7 +946,7 @@ summary {
 }
 
 .quick-seats{display:flex;justify-content:center;align-items:center;gap:6px;margin:8px 0}
-.quick-seats button{min-height:34px;border-radius:18px;padding:3px 14px;font-size:13px;background:transparent;color:inherit}
+.quick-seats button{min-height:34px;border-radius:10px;padding:3px 14px;font-size:13px;background:transparent;color:inherit}
 .quick-seats button[aria-pressed=true]{background:color-mix(in srgb,currentColor 12%,transparent);font-weight:650}
 #deck .quick-seats{margin:0}
 #deck .quick-seats button{min-height:26px;font-size:12px}
@@ -955,7 +955,7 @@ summary {
 .wall-head{gap:4px;left:3%;right:3%}
 .wall-head>*{font-size:12px;padding:6px 10px;white-space:nowrap}
 @media(max-width:375px){#wall-caption{display:none}}
-#seek-preview{position:fixed;z-index:1000;pointer-events:none;display:grid;gap:3px;width:min(82vw,335px);text-align:center;background:#0a1b29ed;color:white;padding:11px 15px;border-radius:15px;font-size:14px}
+#seek-preview{position:fixed;z-index:1000;pointer-events:none;display:grid;gap:3px;width:min(82vw,335px);text-align:center;background:#0a1b29ed;color:white;padding:11px 15px;border-radius:10px;font-size:14px}
 #seek-preview b{color:#acede7;font-variant-numeric:tabular-nums}
 #seek-preview span{font-size:12px;opacity:.67}
 #seek-preview>*{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

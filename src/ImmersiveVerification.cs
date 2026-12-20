@@ -110,7 +110,11 @@ internal static class ImmersiveVerification
         void Wave(string file, int rate) { using var writer = new BinaryWriter(File.Create(file)); int bytes = rate * 2 * 2; writer.Write("RIFF"u8); writer.Write(bytes + 36); writer.Write("WAVEfmt "u8); writer.Write(16); writer.Write((short)1); writer.Write((short)1); writer.Write(rate); writer.Write(rate * 2); writer.Write((short)2); writer.Write((short)16); writer.Write("data"u8); writer.Write(bytes); writer.Write(new byte[bytes]); }
         string low = Path.Combine(Store.Root, "rate-44100.wav"), high = Path.Combine(Store.Root, "rate-96000.wav"); Wave(low, 44100); Wave(high, 96000);
         using var native = new MpvPlayerService(new AppSettings { Volume = 100, ReplayGain = "no" }, true); native.Load(low); native.PrepareNext(high);
-        var deadline = Stopwatch.StartNew(); while (native.Get("playlist-pos") != "1" && deadline.Elapsed.TotalSeconds < 10) await Task.Delay(25);
+        // mpv changes playlist-pos before the new decoder and audio output are ready.
+        var deadline = Stopwatch.StartNew();
+        while ((native.Get("playlist-pos") != "1" || native.Get("audio-params/samplerate") != "96000" ||
+               native.Get("audio-out-params/samplerate") != "96000") && deadline.Elapsed.TotalSeconds < 10)
+            await Task.Delay(25);
         Check(native.Get("playlist-pos") == "1", "Mixed-format transition failed"); Check(native.Get("audio-params/samplerate") == "96000", "Second source was not decoded at 96 kHz");
         Check(native.Get("audio-out-params/samplerate") == "96000", "Second output retained first song sample rate");
         Check(native.Get("replaygain") == "no", "Unexpected volume processing");

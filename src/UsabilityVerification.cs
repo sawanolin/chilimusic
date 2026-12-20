@@ -105,7 +105,12 @@ internal static class UsabilityVerification
                 int index = list.ItemContainerGenerator.IndexFromContainer(row); if (index < 0) continue;
                 var number = UiVerification.FindAll<TextBlock>(row).Single(t => t.Name == "RowNumber");
                 Check(number.Text == (index + 1).ToString(System.Globalization.CultureInfo.CurrentCulture), $"Incorrect row number after list change: {list.Name}, index={index}, actual={number.Text}, alternation={ItemsControl.GetAlternationIndex(row)}");
-                Check(number.ActualWidth >= 24 && number.IsVisible, "Row number missing or clipped"); count++;
+                var mark = UiVerification.FindAll<System.Windows.Shapes.Path>(row).FirstOrDefault(p => p.Name == "PlayingMark");
+                if (list == songs && row.DataContext is Track song && song.Id == vm.Current?.Id && mark != null)
+                    Check(mark.IsVisible && mark.ActualWidth >= 16 && !number.IsVisible, $"Current track marker missing at {index}");
+                else
+                    Check(number.ActualWidth >= 24 && number.IsVisible, $"{list.Name} number {index + 1} missing or clipped, width={number.ActualWidth}, visible={number.IsVisible}");
+                count++;
             }
             Check(count > 0, "No rendered numbered rows");
         }
@@ -122,7 +127,9 @@ internal static class UsabilityVerification
     private static async Task VerifyTaskbarProgressAsync(TaskbarService taskbar, PlayerViewModel vm)
     {
         int width = vm.Settings.TaskbarWidth; bool enabled = vm.Settings.TaskbarEnabled;
-        await vm.SetMobileOutputAsync(true); vm.PausePlayback(); vm.Settings.TaskbarEnabled = true;
+        await vm.SetMobileOutputAsync(true); vm.PausePlayback();
+        using var host = new System.Windows.Forms.Form { ShowInTaskbar = false };
+        using var isolated = new TaskbarService.TaskbarControl(host.Handle, vm, (App)Application.Current);
         try
         {
             foreach (int size in new[] { 240, 316, 480 })
@@ -131,7 +138,17 @@ internal static class UsabilityVerification
                 foreach (double fraction in new[] { .5, 1d })
                 {
                     vm.UpdateMobilePosition(vm.Duration * fraction); taskbar.Refresh(); await Task.Delay(50);
-                    string path = Path.Combine(Store.Root, $"taskbar-progress-{size}-{fraction * 100:0}.png"); taskbar.Capture(path);
+                    string path = Path.Combine(Store.Root, $"taskbar-progress-{size}-{fraction * 100:0}.png");
+                    if (taskbar.Embedded) taskbar.Capture(path);
+                    else
+                    {
+                        // An isolated desktop has no Explorer taskbar to host the control.
+                        _ = isolated.Handle;
+                        isolated.Size = new(size, 40);
+                        using var frame = new System.Drawing.Bitmap(size, 40);
+                        isolated.DrawToBitmap(frame, isolated.ClientRectangle);
+                        frame.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                    }
                     using var image = new System.Drawing.Bitmap(path);
                     bool reachesEdge = Enumerable.Range(Math.Max(0, image.Height - 12), Math.Min(12, image.Height)).Any(y => { var pixel = image.GetPixel(image.Width - 1, y); return pixel.R + pixel.G + pixel.B > 30; });
                     Check(reachesEdge == (fraction == 1), "Taskbar progress right edge is wrong");
@@ -154,7 +171,11 @@ internal static class UsabilityVerification
     private static async Task InspectAsync(Window window, string name, string theme, List<object> layouts)
     {
         await Task.Delay(35); window.UpdateLayout();
-        if (window is not DesktopLyricsWindow) Check(window.Content is Border { Child: FrameworkElement { Clip: RectangleGeometry } }, "Missing corner clip: " + name);
+        if (window is MiniPlayerWindow mini)
+            Check(mini.Frame.Clip is RectangleGeometry clip && clip.RadiusX == mini.FrameEdge.CornerRadius.TopLeft &&
+                clip.RadiusY == clip.RadiusX && clip.Rect.Size == mini.Frame.RenderSize, "Mini corner clip does not match its frame");
+        else if (window is not DesktopLyricsWindow)
+            Check(window.Content is Border { Child: FrameworkElement { Clip: RectangleGeometry } }, "Missing corner clip: " + name);
         foreach (var input in UiVerification.FindAll<TextBox>(window).Where(t => t.IsVisible && t.ActualWidth > 0 && t.ActualHeight > 0))
         {
             var words = new FormattedText("中文 Ag", System.Globalization.CultureInfo.CurrentCulture, System.Windows.FlowDirection.LeftToRight, new Typeface(input.FontFamily, input.FontStyle, input.FontWeight, input.FontStretch), input.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(input).PixelsPerDip);
@@ -166,7 +187,7 @@ internal static class UsabilityVerification
     }
     private static async Task VerifyRemoteAsync(App app, PlayerViewModel vm, List<Track> tracks)
     {
-        app.Remote.Start(47834); string origin = "http://127.0.0.1:47834";
+        app.Remote.Start(47834, loopback: true); string origin = "http://127.0.0.1:47834";
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new Uri(origin) };
         async Task<JsonElement> Call(string path, object? body = null, bool expectSuccess = true)
         {

@@ -15,7 +15,15 @@ public sealed partial class PlayerViewModel
     public event Action? PlaylistsChanged;
     public void NotifyPlaylists() { PlaylistsChanged?.Invoke(); if (Section == "歌单") Run(() => BrowseAsync("歌单")); }
     public string BrowseSummary => $"已加载 {Results.Count} 首 / {Library.Count} 个项目{(HasMore ? " · 还有更多" : " · 已全部加载")}";
-    public string AlbumLeadArtist => _browseItem?.Subtitle.Split('·')[0].Trim() ?? "";
+    public string AlbumLeadArtist
+    {
+        get
+        {
+            if (_browseItem?.Kind == "local-album" && _browseItem.GroupTracks?.FirstOrDefault() is Track first)
+                return first.AlbumArtist.Length > 0 ? first.AlbumArtist : first.Artist;
+            return _browseItem?.Subtitle ?? "";
+        }
+    }
     public bool HasLocalTracks => _localTracks.Count > 0;
     public string QueueSummary => $"{Queue.Count} 首 · {DurationLabel(Queue.Sum(t => Math.Max(0, t.Duration)))}";
     public string PrioritySummary => _order.Priority.Count > 0 ? $"安排下一首：{string.Join(" → ", _order.Priority.Where(i => i >= 0 && i < Queue.Count).Take(5).Select(i => Queue[i].Title))}" : "按当前播放模式继续";
@@ -66,9 +74,9 @@ public sealed partial class PlayerViewModel
         if (removedCurrent) { Index = Queue.Count == 0 ? -1 : Math.Clamp(next - selected.Count(i => i < next), 0, Queue.Count - 1); if (Index >= 0) Run(async () => { await PlayAsync(Index); if (!playing) PausePlayback(); }); }
         RefreshTrack(); SaveQueue();
     }
-    public async Task PlayCompleteBrowseAsync(Track? selected = null)
+    public async Task PlayCompleteBrowseAsync(Track? selected = null, bool shuffle = false)
     {
-        var generation = _browseGeneration; var songs = Results.ToList();
+        var generation = _browseGeneration;
         // Complete the active result set without changing its navigation or viewport.
         if (HasMore && !(IsNeteaseCatalog && (IsSearch || Section == "私人 FM" || BrowseItem?.Kind == "artist")))
         {
@@ -79,21 +87,29 @@ public sealed partial class PlayerViewModel
                 if (Results.Count + Library.Count == before) break;
             }
             if (generation != _browseGeneration) return;
-            songs = Results.ToList(); BrowseArrived?.Invoke(state.Viewport);
+            BrowseArrived?.Invoke(state.Viewport);
         }
-        songs = CollectionViewSource.GetDefaultView(Results).Cast<Track>().Where(MatchesTrackFilter).ToList();
+        var songs = CollectionViewSource.GetDefaultView(Results).Cast<Track>().Where(MatchesTrackFilter).ToList();
         if (songs.Count == 0) { Status = "没有可播放的歌曲"; return; }
+        if (shuffle)
+        {
+            Settings.Mode = PlayMode.Shuffle;
+            Changed(nameof(ModeText)); Changed(nameof(ModeIcon)); SaveSettings();
+            selected = songs[Random.Shared.Next(songs.Count)];
+        }
         await PlayFromListAsync(selected ?? songs[0], songs);
     }
     public bool BrowseQueueMatches => !HasMore && Current != null && Results.Count > 0 &&
         CollectionViewSource.GetDefaultView(Results) is CollectionView view && view.Count == Queue.Count &&
         view.Cast<Track>().Where(MatchesTrackFilter).Select(t => t.Id).SequenceEqual(Queue.Select(t => t.Id));
     public Task ToggleBrowsePlaybackAsync() => BrowseQueueMatches ? ToggleAsync() : PlayCompleteBrowseAsync();
-    private bool MatchesTrackFilter(Track t) => (FormatFilter == "全部格式" || t.Format.Equals(FormatFilter, StringComparison.OrdinalIgnoreCase)) && Contains(t.Artist, ArtistFilter) && Contains(t.Album, AlbumFilter);
+    private bool MatchesTrackFilter(Track t) =>
+        (FormatFilter == "全部格式" || t.Format.Equals(FormatFilter, StringComparison.OrdinalIgnoreCase)) &&
+        (Contains(t.Artist, ArtistFilter) || Contains(t.AlbumArtist, ArtistFilter)) && Contains(t.Album, AlbumFilter);
     private bool _completingFilter;
     private async Task CompleteFilterAsync()
     {
-        if (IsNeteaseCatalog && Section == "私人 FM" || _completingFilter || !HasMore || FormatFilter == "全部格式" && ArtistFilter.Length == 0 && AlbumFilter.Length == 0) return;
+        if (IsNavidromeAlbums || IsNeteaseCatalog && Section == "私人 FM" || _completingFilter || !HasMore || FormatFilter == "全部格式" && ArtistFilter.Length == 0 && AlbumFilter.Length == 0) return;
         _completingFilter = true; int generation = _browseGeneration;
         try { while (HasMore && generation == _browseGeneration) { int count = Results.Count + Library.Count; await LoadMoreAsync(); if (Results.Count + Library.Count == count) break; } }
         finally { _completingFilter = false; }

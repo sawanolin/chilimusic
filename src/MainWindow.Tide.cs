@@ -91,7 +91,7 @@ public partial class MainWindow
 
     private void SeaSized(object sender, SizeChangedEventArgs e)
     {
-        TidePane.Clip = new RectangleGeometry(new Rect(e.NewSize), 19, 19);
+        TidePane.Clip = new RectangleGeometry(new Rect(e.NewSize), UiCorners.Radius, UiCorners.Radius);
         RefreshTide();
     }
     private void TideBack(object sender, RoutedEventArgs e) {
@@ -372,10 +372,10 @@ public partial class MainWindow
         var info = new Border { Child=caption, Background=shade, OpacityMask=Feather(size,false), Height=Math.Min(96,size*.58),
             VerticalAlignment=VerticalAlignment.Bottom, Opacity=!StageActive && size>=166 ? 1 : 0 };
         layers.Children.Add(info);
-        var play = new Border { CornerRadius=new(20), Width=38, Height=38,
-            Background=new SolidColorBrush(Color.FromArgb(206,255,255,255)),
-            Child=new CenteredGlyph { Text="\uE768", FontFamily=new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize=16, Foreground=Brushes.Black }, Opacity=0 };
+        var glyph = new CenteredGlyph { Text="\uE768", FontSize=16 };
+        glyph.SetResourceReference(CenteredGlyph.ForegroundProperty, "TextBrush");
+        var play = new Border { CornerRadius=new(20), Width=38, Height=38, Child=glyph, Opacity=0 };
+        play.SetResourceReference(Border.BackgroundProperty, "ButtonHoverBrush");
         layers.Children.Add(play);
         void FocusArt()
         {

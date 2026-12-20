@@ -24,22 +24,30 @@ public partial class MainWindow
         BestMatches.Children.Clear();
         BestMatches.Visibility = Visibility.Collapsed;
         if (!Vm.IsSearch || Vm.SearchCategory != "全部" || Vm.Results.Count == 0 || Vm.IsBrowsing) return;
+        BestMatches.HorizontalAlignment = HorizontalAlignment.Left;
         foreach (var (kind,label) in new[] { ("artist","歌手"), ("album","专辑"), ("playlist","歌单") })
         {
-            var match = Vm.Library.FirstOrDefault(i => i.Kind == kind || i.Kind == "local-" + kind);
+            var match = LibraryList.Items.Cast<LibraryItem>().FirstOrDefault(i => i.Kind == kind || i.Kind == "local-" + kind);
             if (match == null) continue;
             var chip = UiFactory.Button("", () => OpenRecord(match));
             chip.Height = 47;
             chip.Padding = new Thickness(8,0,8,0);
             chip.Margin = new Thickness(0,0,8,0);
-            chip.SetResourceReference(BackgroundProperty, "PrismPane");
-            var content = new StackPanel { MaxWidth = Math.Max(90, (BrowseSurface.ActualWidth-90)/3) };
+            chip.Width = Math.Clamp(BrowseSurface.ActualWidth / 3 - 8, 112, 250);
+            chip.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            var row = new DockPanel();
+            var arrow = new CenteredGlyph { Text = "\uE76C", FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6,0,4,0) };
+            DockPanel.SetDock(arrow, Dock.Right);
+            row.Children.Add(arrow);
+            var content = new StackPanel { Margin = new Thickness(4, 0, 0, 0) };
             var text = new TextBlock { Text = label, FontSize = 10 };
             text.SetResourceReference(ForegroundProperty, "MutedBrush");
             content.Children.Add(text);
             content.Children.Add(new TextBlock { Text = match.Title, FontSize = 13, FontWeight = FontWeights.SemiBold,
                 TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0,2,0,0) });
-            chip.Content = content;
+            row.Children.Add(content);
+            chip.Content = row;
             chip.ToolTip = match.Title;
             BestMatches.Children.Add(chip);
         }
@@ -54,10 +62,11 @@ public partial class MainWindow
             _artistAlbums = albums;
             foreach (var button in ArtistTabs.Children.OfType<Button>())
             {
-                if ((string)button.Content == (albums ? "专辑" : "热门歌曲")) button.SetResourceReference(BackgroundProperty, "PrismChoice");
-                else button.Background = Brushes.Transparent;
+                bool selected = (string)button.Content == (albums ? "专辑" : "热门歌曲");
+                button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
             }
             BrowseActions.Visibility = Shown(TracksList.Items.Count > 0 && !albums);
+            LibraryMoreButton.Visibility = Shown(BrowseActions.Visibility != Visibility.Visible);
             layout();
             _coverTimer.Start();
         }
@@ -92,17 +101,16 @@ public partial class MainWindow
                 bool selected = (string)tab.Content == Vm.SearchCategory;
                 tab.Visibility = Visibility.Visible;
                 tab.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
-                tab.SetResourceReference(ForegroundProperty, selected ? "AccentBrush" : "MutedBrush");
-                if (selected) tab.SetResourceReference(BackgroundProperty, "PrismChoice");
-                else tab.Background = Brushes.Transparent;
+                tab.SetResourceReference(ForegroundProperty, selected ? "AccentBrush" : "TextBrush");
             }
-            HeroArtist.Cursor = AlbumPage ? Cursors.Hand : Cursors.Arrow;
+            HeroArtist.Cursor = AlbumPage || Vm.BrowseItem?.Kind is "local-folder" or "local-year" or "local-genre"
+                or "local-artist" or "artist" ? Cursors.Hand : Cursors.Arrow;
         }
         Vm.PropertyChanged += (_,e) =>
         {
             if (e.PropertyName is nameof(Vm.Section) or nameof(Vm.SearchCategory) or nameof(Vm.SearchScope)
                 or nameof(Vm.CatalogSource) or nameof(Vm.BrowseQuery) or nameof(Vm.IsBrowsing)) Refresh();
-            if (e.PropertyName is nameof(Vm.BrowseQuery) or nameof(Vm.SearchCategory) or nameof(Vm.IsBrowsing))
+            if (e.PropertyName is nameof(Vm.BrowseQuery) or nameof(Vm.SearchCategory) or nameof(Vm.IsBrowsing) or nameof(Vm.BrowseSummary))
             {
                 UpdateMatches();
                 if (e.PropertyName == nameof(Vm.BrowseQuery)) _artistAlbums = false;
@@ -111,10 +119,15 @@ public partial class MainWindow
                 _coverTimer.Start();
             }
         };
-        SizeChanged += (_,_) => UpdateMatches();
+        BrowseSurface.SizeChanged += (_,_) => UpdateMatches();
         HeroArtist.MouseLeftButtonUp += (_,e) =>
         {
-            if (AlbumPage && Vm.Results.FirstOrDefault() is { } song)
+            if (Vm.BrowseItem?.Kind is "local-folder" or "local-year" or "local-genre" or "local-artist" or "artist" && _path.Count > 1)
+            {
+                FollowCrumb(_path[^2], false);
+                e.Handled = true;
+            }
+            else if (AlbumPage && Vm.Results.FirstOrDefault() is { } song)
             {
                 ShowArtist(song, HeroArtist);
                 e.Handled = true;
@@ -164,7 +177,6 @@ public partial class MainWindow
                 chip.Height = 29;
                 chip.MaxWidth = 175;
                 chip.ToolTip = keyword;
-                chip.SetResourceReference(BackgroundProperty,"PrismPane");
                 tags.Children.Add(chip);
             }
             body.Children.Add(tags);
@@ -175,7 +187,7 @@ public partial class MainWindow
         if (body.Children.Count == 0) { _suggestions.IsOpen = false; return; }
         var panel = new Border { Child = new ScrollViewer { Content = body, MaxHeight = 315,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
-            CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), Padding = new Thickness(16),
+            CornerRadius = UiCorners.Standard, BorderThickness = new Thickness(1), Padding = new Thickness(16),
             Width = Math.Max(275, SearchBox.ActualWidth) };
         panel.SetResourceReference(Border.BackgroundProperty, "PopoverBrush");
         panel.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");

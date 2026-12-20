@@ -28,8 +28,9 @@ public sealed class GlassSurface : Border
         _light ??= new RadialGradientBrush { RadiusX=.74, RadiusY=1.1 };
         _light.GradientStops.Clear();
         _light.GradientStops.Add(new(Color.FromArgb(Theme.IsDark ? (byte)53 : (byte)163,255,255,255),0));
-        _light.GradientStops.Add(new(Color.FromArgb(77,107,220,235),.49));
-        _light.GradientStops.Add(new(Color.FromArgb(28,153,140,246),1));
+        var neutral = TemplatedParent is Button;
+        _light.GradientStops.Add(new(neutral ? Color.FromArgb(28,255,255,255) : Color.FromArgb(77,107,220,235),.49));
+        _light.GradientStops.Add(new(neutral ? Colors.Transparent : Color.FromArgb(28,153,140,246),1));
         _light.BeginAnimation(Brush.OpacityProperty,null);
         _light.BeginAnimation(RadialGradientBrush.CenterProperty,null);
         _light.BeginAnimation(RadialGradientBrush.GradientOriginProperty,null);
@@ -80,9 +81,10 @@ public sealed class GlassSurface : Border
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        if (_light == null || !IsEnabled) return;
         var bounds = new Rect(RenderSize);
-        double r = CornerRadius.TopLeft;
+        double r = Math.Min(CornerRadius.TopLeft, Math.Min(bounds.Width, bounds.Height) / 2);
+        if (TemplatedParent is System.Windows.Controls.Primitives.ButtonBase && !IsMouseOver) return;
+        if (_light == null || !IsEnabled) return;
         dc.DrawRoundedRectangle(_light,null,bounds,r,r);
         dc.DrawRoundedRectangle(_ribbon,null,bounds,r,r);
     }

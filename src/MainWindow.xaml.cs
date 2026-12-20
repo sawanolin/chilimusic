@@ -53,7 +53,7 @@ public partial class MainWindow : Window
         vm.Results.CollectionChanged += (_, _) => LayoutRows(); vm.Library.CollectionChanged += (_, _) => LayoutRows(); LayoutRows();
         System.Windows.Data.CollectionViewSource.GetDefaultView(vm.Results).CollectionChanged += (_, _) => LayoutRows(); System.Windows.Data.CollectionViewSource.GetDefaultView(vm.Library).CollectionChanged += (_, _) => LayoutRows();
         Loaded += (_, _) => { UpdateNavigation(); CategoryBox.SelectedIndex = FormatBox.SelectedIndex = 0; SortBox.SelectedItem = SortBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == vm.AlbumSort); };
-        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Navigation)) UpdateNavigation(); if (e.PropertyName is nameof(vm.ShowSongs) or nameof(vm.ShowAlbums) or nameof(vm.Section) or nameof(vm.IsBrowsing) or nameof(vm.BrowseFailed)) LayoutRows(); if (e.PropertyName is nameof(vm.IsBrowsing) or nameof(vm.HasMore) or nameof(vm.BrowseFailed)) UpdateBrowseFooter(); if (e.PropertyName is nameof(vm.ArtistFilter) or nameof(vm.AlbumFilter)) { int filters = (string.IsNullOrWhiteSpace(vm.ArtistFilter) ? 0 : 1) + (string.IsNullOrWhiteSpace(vm.AlbumFilter) ? 0 : 1); FilterButton.ToolTip = filters == 0 ? "筛选与搜索范围" : $"筛选与搜索范围 · {filters} 项"; } };
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Navigation)) UpdateNavigation(); if (e.PropertyName is nameof(vm.ShowSongs) or nameof(vm.ShowAlbums) or nameof(vm.Section) or nameof(vm.IsBrowsing) or nameof(vm.BrowseFailed)) LayoutRows(); if (e.PropertyName is nameof(vm.IsBrowsing) or nameof(vm.HasMore) or nameof(vm.BrowseFailed)) UpdateBrowseFooter(); };
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); Vm.Run(() => string.IsNullOrWhiteSpace(SearchBox.Text) ? Vm.ClearSearchAsync() : Vm.BrowseAsync("搜索", SearchBox.Text.Trim())); };
         _coverTimer.Tick += (_, _) => { _coverTimer.Stop(); RefreshVisibleCovers(); };
         LibraryList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(BrowseScrolled)); TracksList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(BrowseScrolled));
@@ -74,7 +74,15 @@ public partial class MainWindow : Window
         InitializeMusicNavigation(LayoutRows);
     }
     private static void AddItem(ContextMenu menu, string name, Action action) { var item = new MenuItem { Header = name }; item.Click += (_, _) => action(); menu.Items.Add(item); }
-    private static ListBoxItem? Row(DependencyObject? node) { while (node != null && node is not ListBoxItem) node = node is FrameworkContentElement content ? content.Parent : VisualTreeHelper.GetParent(node); return node as ListBoxItem; }
+    private static ListBoxItem? Row(DependencyObject? node, bool skipButtons = false)
+    {
+        while (node != null && node is not ListBoxItem)
+        {
+            if (skipButtons && node is Button) return null;
+            node = node is FrameworkContentElement content ? content.Parent : VisualTreeHelper.GetParent(node);
+        }
+        return node as ListBoxItem;
+    }
     private void SelectRightClick(object sender, MouseButtonEventArgs e) { if (Row(e.OriginalSource as DependencyObject) is { } row && !row.IsSelected) { if (sender is ListBox list) list.SelectedItems.Clear(); row.IsSelected = true; } }
     public void FocusSearch() { SearchBox.Focus(); }
     public void FocusQueue() { if (!QueueBorder.IsVisible) SetQueueOpen(true); QueueList.Focus(); }
@@ -100,9 +108,21 @@ public partial class MainWindow : Window
     }
     private void UpdateNavigation()
     {
+        string section = Vm.Navigation == "本地音乐" && Vm.IsLocalCatalog
+            ? Vm.LocalView == "歌曲" ? "所有歌曲" : Vm.LocalView
+            : Vm.Navigation;
+        if (Vm.IsSearch) section = "";
+        if (Vm.BrowseItem != null)
+            section = Vm.BrowseItem.Kind switch
+            {
+                "artist" or "local-artist" => "歌手",
+                "album" or "local-album" => "专辑",
+                "playlist" or "local-playlist" => "歌单",
+                _ => _path.Count > 2 ? _path[1].Label : section
+            };
         foreach (var button in NavigationStack.Children.OfType<Button>())
         {
-            bool selected = button.Content.ToString() == Vm.Navigation || button == FavoritesNavigation && Vm.Navigation == "收藏";
+            bool selected = button.Content.ToString() == section || button == FavoritesNavigation && section == "收藏";
             button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
             button.SetResourceReference(Button.ForegroundProperty, selected ? "AccentBrush" : "TextBrush");
             button.ApplyTemplate();
@@ -111,7 +131,12 @@ public partial class MainWindow : Window
         }
     }
     private void SearchChanged(object sender, TextChangedEventArgs e) { _searchTimer.Stop(); if (!_syncSearch) _searchTimer.Start(); }
-    private void ClearSearchClick(object sender, RoutedEventArgs e) => SearchBox.Clear();
+    private void ClearSearchClick(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        _searchTimer.Stop();
+        Vm.Run(Vm.ClearSearchAsync);
+    }
     private void CategoryChanged(object sender, SelectionChangedEventArgs e) { if (DataContext is PlayerViewModel vm && CategoryBox.SelectedItem is ComboBoxItem item) vm.SearchCategory = (string)item.Content; }
     private void FormatChanged(object sender, SelectionChangedEventArgs e) { if (DataContext is PlayerViewModel vm && FormatBox.SelectedItem is ComboBoxItem item) vm.FormatFilter = (string)item.Content; }
     private void SortChanged(object sender, SelectionChangedEventArgs e) { if (DataContext is PlayerViewModel vm && SortBox.SelectedItem is ComboBoxItem item) vm.AlbumSort = (string)item.Tag; }
@@ -169,7 +194,10 @@ public partial class MainWindow : Window
     }
     private void PlaySelected(object sender, MouseButtonEventArgs e) { if (Row(e.OriginalSource as DependencyObject) != null && TracksList.SelectedItem is Track t) Vm.Run(() => Vm.PlayBrowseTrackAsync(t)); }
     private void OpenLibrary(object sender, MouseButtonEventArgs e) { if (Row(e.OriginalSource as DependencyObject) != null && LibraryList.SelectedItem is LibraryItem item) Vm.Run(() => Vm.BrowseAsync(item.Title, item: item)); }
-    private void PlayQueue(object sender, MouseButtonEventArgs e) { if (Row(e.OriginalSource as DependencyObject) != null) PlayQueueSelection(); }
+    private void PlayQueue(object sender, MouseButtonEventArgs e)
+    {
+        if (Row(e.OriginalSource as DependencyObject, skipButtons: true) != null) PlayQueueSelection();
+    }
     private void ClearQueue(object sender, RoutedEventArgs e) => Vm.ClearQueue();
     private void RandomAll(object sender, RoutedEventArgs e) => Vm.Run(() => Vm.RandomAsync(false));
     private void RandomStarred(object sender, RoutedEventArgs e) => Vm.Run(() => Vm.RandomAsync(true));
@@ -179,11 +207,15 @@ public partial class MainWindow : Window
     private void MinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void MaximizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void CloseClick(object sender, RoutedEventArgs e) => Close();
-    private void VolumeWheel(object sender, MouseWheelEventArgs e) { Vm.Volume += Math.Sign(e.Delta) * 5; e.Handled = true; }
     private void MiniClick(object sender, RoutedEventArgs e) { Hide(); Host.ShowMini(); }
     private void InfoClick(object sender, RoutedEventArgs e) { var existing = Application.Current.Windows.Cast<Window>().OfType<InfoWindow>().FirstOrDefault(); if (existing != null) { existing.Activate(); return; } new InfoWindow(Vm) { Owner = this }.Show(); }
     private void PlayResults(object sender, RoutedEventArgs e) { Vm.Run(Vm.ToggleBrowsePlaybackAsync); }
-    private void QueueDown(object sender, MouseButtonEventArgs e) { _dragStart = e.GetPosition(QueueList); var row = Row(e.OriginalSource as DependencyObject); _dragIndex = row == null ? -1 : QueueSourceIndex(QueueList.ItemContainerGenerator.IndexFromContainer(row)); }
+    private void QueueDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragStart = e.GetPosition(QueueList);
+        var row = Row(e.OriginalSource as DependencyObject, skipButtons: true);
+        _dragIndex = row == null ? -1 : QueueSourceIndex(QueueList.ItemContainerGenerator.IndexFromContainer(row));
+    }
     private void QueueMove(object sender, System.Windows.Input.MouseEventArgs e) { if (e.LeftButton != MouseButtonState.Pressed || _dragIndex < 0) return; var p = e.GetPosition(QueueList); if (Math.Abs(p.Y - _dragStart.Y) > 8) { System.Windows.DragDrop.DoDragDrop(QueueList, new DataObject("QueueIndex", _dragIndex), DragDropEffects.Move); _dragIndex = -1; } }
     private void QueueDrop(object sender, System.Windows.DragEventArgs e) { if (!e.Data.GetDataPresent("QueueIndex")) return; var row = Row(e.OriginalSource as DependencyObject); int to = row == null ? Vm.Queue.Count - 1 : QueueSourceIndex(QueueList.ItemContainerGenerator.IndexFromContainer(row)); Vm.Move((int)e.Data.GetData("QueueIndex"), to); }
 }

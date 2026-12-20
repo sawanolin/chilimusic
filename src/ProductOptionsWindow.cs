@@ -26,7 +26,7 @@ internal sealed class ProductOptionsWindow : DialogShell
         }
         if (lyrics)
         {
-            var preview = new Border { Height = 160, CornerRadius = new CornerRadius(8), Padding = new Thickness(20), Margin = new Thickness(0, 0, 0, 18), ClipToBounds = true }; preview.SetResourceReference(BackgroundProperty, "SelectedBrush");
+            var preview = new Border { Height = 160, CornerRadius = UiCorners.Standard, Padding = new Thickness(20), Margin = new Thickness(0, 0, 0, 18), ClipToBounds = true }; preview.SetResourceReference(BackgroundProperty, "SelectedBrush");
             var previewLines = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; var first = UiFactory.Text(vm.LyricText is "暂无歌词" or "尚未播放" ? "夜色轻轻落在窗前" : vm.LyricText, font.Value); first.TextAlignment = TextAlignment.Center; first.FontWeight = FontWeights.SemiBold; first.MaxHeight = 85; previewLines.Children.Add(first); var next = UiFactory.Text("而你的身影还在我心里面", 13); next.TextAlignment = TextAlignment.Center; next.SetResourceReference(ForegroundProperty, "MutedBrush"); previewLines.Children.Add(next); preview.Child = previewLines; lyricPanel.Children.Add(preview);
             font.ValueChanged += (_, _) => first.FontSize = font.Value; spacing.ValueChanged += (_, _) => next.Margin = new Thickness(0, spacing.Value, 0, 0);
             lyricPanel.Children.Add(UiFactory.Card("文字与间距", UiFactory.Row("字号", NumericSlider(font, " px")), UiFactory.Row("行距", NumericSlider(spacing, " px"))));

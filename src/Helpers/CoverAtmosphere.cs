@@ -39,8 +39,8 @@ public sealed class CoverAtmosphere : FrameworkElement
     public CoverAtmosphere()
     {
         IsHitTestVisible = false;
-        Loaded += (_, _) => { Theme.Updated += Refresh; Refresh(); };
-        Unloaded += (_, _) => { Theme.Updated -= Refresh; _sampleDelay.Stop(); };
+        Loaded += (_, _) => { Theme.Updated += Refresh; Theme.CoverTransition += ChangeCover; Refresh(); };
+        Unloaded += (_, _) => { Theme.Updated -= Refresh; Theme.CoverTransition -= ChangeCover; _sampleDelay.Stop(); };
         _sampleDelay.Tick += (_, _) => { _sampleDelay.Stop(); Sample(); };
         IsVisibleChanged += (_, _) =>
         {
@@ -63,9 +63,19 @@ public sealed class CoverAtmosphere : FrameworkElement
         _resizeDelay.Start();
     }
     private int _revision;
+    private bool _fadePending;
+    private void ChangeCover()
+    {
+        // The wall already transitions its own artwork on the delayed sample.
+        if (IsStage && Theme.GradientStrength > 0) return;
+        if (!IsVisible || _image == null || Theme.GradientStrength == 0) { Refresh(); return; }
+        _fadePending = true;
+        InvalidateVisual();
+    }
     private void Refresh()
     {
         _revision++;
+        _fadePending = false;
         _image = _underlay = null;
         _transition = null;
         InvalidateVisual();
@@ -91,6 +101,9 @@ public sealed class CoverAtmosphere : FrameworkElement
         _hasArt = (Artwork ?? FallbackArtwork) != null;
         _palette = (Artwork ?? FallbackArtwork) is BitmapSource bitmap ? CoverPalette.Sample(bitmap) : default;
         SetValue(HasColorPropertyKey, _palette.Primary.HasValue);
+        // The playback palette drives these layers. A transient null cover or a
+        // different album opened in the library must not discard a running fade.
+        if (Theme.FollowsCover && !IsStage) return;
         if (IsStage && IsVisible && _image != null && !SystemParameters.HighContrast)
             UpdateStageAsync();
         else Refresh();
@@ -107,8 +120,20 @@ public sealed class CoverAtmosphere : FrameworkElement
             drawing.DrawRectangle(backgroundBrush, null, bounds);
             return;
         }
-        if (!_palette.Primary.HasValue && !FullWindow) return;
-        Color first = _palette.Primary ?? Color.FromRgb(86, 198, 187);
+        if (Theme.GradientStrength == 0)
+        {
+            if (IsStage) _target = new(backgroundBrush.Color, backgroundBrush.Color, backgroundBrush.Color, backgroundBrush.Color);
+            if (FullWindow)
+            {
+                drawing.PushOpacity(1 - Transparency * .01);
+                drawing.DrawRectangle(backgroundBrush, null, bounds);
+                drawing.Pop();
+            }
+            return;
+        }
+        var palette = Theme.FollowsCover ? Theme.PlayingPalette : _palette;
+        if (!palette.Primary.HasValue && !FullWindow && !Theme.FollowsCover) return;
+        Color first = palette.Primary ?? (Theme.FollowsCover ? Color.FromRgb(81, 131, 170) : Color.FromRgb(86, 198, 187));
         var dpi = VisualTreeHelper.GetDpi(this);
         int width = Math.Max(1, (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX));
         int height = Math.Max(1, (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY));
@@ -119,25 +144,27 @@ public sealed class CoverAtmosphere : FrameworkElement
             width = _image.PixelWidth;
             height = _image.PixelHeight;
         }
+        var background = Theme.FollowsCover ? Theme.TargetBackground : backgroundBrush.Color;
         if (IsStage)
         {
-            DrawStage(drawing, bounds, dpi, width, height, backgroundBrush.Color);
+            DrawStage(drawing, bounds, dpi, width, height, background);
             return;
         }
-        if (_image == null || _image.PixelWidth != width || _image.PixelHeight != height || Math.Abs(_image.DpiX - dpi.PixelsPerInchX) > .01 || Math.Abs(_image.DpiY - dpi.PixelsPerInchY) > .01)
+        if (_fadePending || _image == null || _image.PixelWidth != width || _image.PixelHeight != height || Math.Abs(_image.DpiX - dpi.PixelsPerInchX) > .01 || Math.Abs(_image.DpiY - dpi.PixelsPerInchY) > .01)
         {
-            var background = backgroundBrush.Color;
             CoverPalette.ToHsl(first, out double hue, out double saturation, out _);
             first = CoverPalette.FromHsl(hue, Math.Clamp(saturation, .36, .79), Theme.IsDark ? .45 : .57);
-            var second = _palette.Secondary ?? (_palette.Primary.HasValue ? CoverPalette.FromHsl((hue + .14) % 1, .53, .52) : Color.FromRgb(144, 144, 242));
+            var second = palette.Secondary ?? (palette.Primary.HasValue ? CoverPalette.FromHsl((hue + .14) % 1, .53, .52) : Color.FromRgb(144, 144, 242));
             // Quantize once in premultiplied space. A translucent gradient applied after
             // quantization can turn a smooth ramp into a few broad, visible bands.
-            byte alpha = (byte)Math.Round(255 * (1 - Transparency * .01));
+            // Crossfade opaque frames, then apply the glass transparency once.
+            byte alpha = Theme.FollowsCover ? (byte)255 : (byte)Math.Round(255 * (1 - Transparency * .01));
             double coverage = alpha / 255d;
             using var buffer = new GradientBuffer(width, height);
             var pixels = buffer.Pixels;
             bool fullWindow = FullWindow;
             double opacity = Theme.IsDark ? (fullWindow ? .22 : .38) : (fullWindow ? .20 : .22);
+            opacity *= Theme.GradientScale;
             double primaryRadius = fullWindow ? 1.05 : .9;
             double secondaryRadius = fullWindow ? .87 : .7;
             double verticalRadius = fullWindow ? 1.4 : .95;
@@ -174,13 +201,44 @@ public sealed class CoverAtmosphere : FrameworkElement
                     pixels[index + 3] = alpha;
                 }
             });
-            _image = buffer.Freeze(dpi);
+            var frame = buffer.Freeze(dpi);
+            if (_fadePending && _image != null)
+                StartFade(VisibleFrame(_image), frame);
+            else
+            {
+                _transition = null;
+                _underlay = null;
+            }
+            _fadePending = false;
+            _image = frame;
         }
-        drawing.DrawImage(_image, bounds);
+        if (Theme.FollowsCover) DrawComposite(drawing, bounds);
+        else drawing.DrawImage(_image, bounds);
+    }
+    private BitmapSource VisibleFrame(BitmapSource current)
+    {
+        if (_transition == null || _underlay == null) return current;
+        // Flatten only when a second change interrupts a fade. This keeps the
+        // number of live layers bounded even during repeated skips.
+        var visual = new DrawingVisual();
+        var bounds = new Rect(0, 0, current.Width, current.Height);
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawImage(_underlay, bounds);
+            dc.PushOpacity(_transition.Opacity);
+            dc.DrawImage(current, bounds);
+            dc.Pop();
+        }
+        var snapshot = new RenderTargetBitmap(current.PixelWidth, current.PixelHeight,
+            current.DpiX, current.DpiY, PixelFormats.Pbgra32);
+        snapshot.Render(visual);
+        snapshot.Freeze();
+        return snapshot;
     }
     private async void UpdateStageAsync()
     {
-        var baseColor = (TryFindResource("BackgroundBrush") as SolidColorBrush ?? Brushes.White).Color;
+        var baseColor = Theme.FollowsCover ? Theme.TargetBackground :
+            (TryFindResource("BackgroundBrush") as SolidColorBrush ?? Brushes.White).Color;
         var next = StagePalette.Create(_palette, baseColor, _hasArt);
         if (_target == next || _image == null) return;
         var previous = _image;
@@ -200,23 +258,27 @@ public sealed class CoverAtmosphere : FrameworkElement
         _image = frame;
         _target = next;
         _transition = null;
-        if (IsVisible && SystemParameters.ClientAreaAnimation)
+        if (IsVisible && Theme.CanAnimate)
         {
             _origin = start;
-            _underlay = previous;
-            var overlay = _transition = new ImageBrush(frame);
-            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(820))
-                { EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
-            fade.Completed += (_, _) =>
-            {
-                if (_transition != overlay) return;
-                _transition = null;
-                _underlay = null;
-                InvalidateVisual();
-            };
-            overlay.BeginAnimation(Brush.OpacityProperty, fade);
+            StartFade(previous, frame);
         }
         InvalidateVisual();
+    }
+    private void StartFade(BitmapSource previous, BitmapSource frame)
+    {
+        _underlay = previous;
+        var overlay = _transition = new ImageBrush(frame) { Opacity = 0 };
+        var fade = new DoubleAnimation(0, 1, Theme.FadeDuration)
+            { EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+        fade.Completed += (_, _) =>
+        {
+            if (_transition != overlay) return;
+            _transition = null;
+            _underlay = null;
+            InvalidateVisual();
+        };
+        overlay.BeginAnimation(Brush.OpacityProperty, fade);
     }
 
     private void DrawStage(DrawingContext drawing, Rect bounds, DpiScale dpi, int width, int height, Color background)
@@ -227,6 +289,10 @@ public sealed class CoverAtmosphere : FrameworkElement
             _target = StagePalette.Create(_palette, background, _hasArt);
             _image = _target.Value.Render(width, height, dpi);
         }
+        DrawComposite(drawing, bounds);
+    }
+    private void DrawComposite(DrawingContext drawing, Rect bounds)
+    {
         // Apply window transparency once to the composite, never to each layer.
         drawing.PushOpacity(1 - Transparency * .01);
         if (_transition != null)

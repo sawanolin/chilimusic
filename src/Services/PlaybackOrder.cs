@@ -32,7 +32,21 @@ public sealed class PlaybackOrder
         if (_cursor < _history.Count - 1) _history.RemoveRange(_cursor + 1, _history.Count - _cursor - 1);
         _history.Add(index); if (_history.Count > 500) _history.RemoveAt(0); _cursor = _history.Count - 1; _remaining.Remove(index);
     }
-    public int Previous() { if (_cursor > 0) return _history[--_cursor]; return _cursor >= 0 ? _history[_cursor] : -1; }
+    public int Previous(PlayMode mode = PlayMode.Sequential)
+    {
+        if (_cursor > 0) return _history[--_cursor];
+        if (_cursor < 0) return -1;
+        int current = _history[0];
+        if (mode == PlayMode.Shuffle) return current;
+        int previous = current > 0 ? current - 1 : mode == PlayMode.RepeatAll ? _count - 1 : current;
+        if (previous == current) return current;
+        // Playback may have started in the middle of the queue. Extend the history
+        // backwards so repeated Previous and then Next follow that same sequence.
+        _history.Insert(0, previous);
+        if (_history.Count > 500) _history.RemoveAt(_history.Count - 1);
+        _remaining.Remove(previous);
+        return previous;
+    }
     public int PeekNext(int current, PlayMode mode, bool automatic)
     {
         if (_count == 0) return -1;

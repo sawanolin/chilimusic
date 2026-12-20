@@ -27,14 +27,15 @@ internal readonly record struct StagePalette(Color Base, Color Top, Color Light,
             byte Channel(byte c) => (byte)Math.Clamp(Math.Round(level + (c-luma)*intensity), 0, 255);
             return Color.FromRgb(Channel(tint.R), Channel(tint.G), Channel(tint.B));
         }
-        return dark
+        StagePalette normal = dark
             ? new(Tone(source, 19, .13), Tone(source, 47, .39), Tone(other, 63, .38), Tone(other, 27, .21))
             : new(Tone(source, 250, .09), Tone(source, 214, .42), Tone(other, 238, .33), Tone(other, 224, .31));
+        return Blend(new(background, background, background, background), normal, Theme.GradientScale);
     }
 
     internal static StagePalette Blend(StagePalette a, StagePalette b, double t)
     {
-        byte Mix(byte x, byte y) => (byte)Math.Round(x + (y-x)*t);
+        byte Mix(byte x, byte y) => (byte)Math.Clamp(Math.Round(x + (y-x)*t), 0, 255);
         Color Lerp(Color x, Color y) => Color.FromRgb(Mix(x.R,y.R), Mix(x.G,y.G), Mix(x.B,y.B));
         return new(Lerp(a.Base,b.Base), Lerp(a.Top,b.Top), Lerp(a.Light,b.Light), Lerp(a.Low,b.Low));
     }

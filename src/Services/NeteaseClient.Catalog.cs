@@ -49,7 +49,44 @@ public sealed partial class NeteaseClient
         var positions = list.Select((id,index) => (id,index)).ToDictionary(pair => "ncm:" + pair.id, pair => pair.index);
         return result.OrderBy(song => positions.GetValueOrDefault(song.Id, int.MaxValue)).ToList();
     }
-    private string? _latestLike;
+    // The like endpoint is a membership set. The account's special playlist
+    // holds its actual display order, including manual reordering.
+    internal static List<string> FavoriteOrder(IEnumerable<string> likes, IEnumerable<string> playlist)
+    {
+        var unique = likes.Distinct().ToList();
+        var members = unique.ToHashSet();
+        var ordered = playlist.Where(members.Remove).ToList();
+        return ordered.Concat(unique.Where(members.Contains)).ToList();
+    }
+
+    private async Task<List<string>> OrderedLikesAsync(CancellationToken ct)
+    {
+        var likes = await LikeIdsAsync(ct);
+        if (likes.Count < 2) return likes;
+        var user = UserId;
+        try
+        {
+            var lists = await RequestAsync("/api/user/playlist", new() {
+                ["uid"] = user, ["limit"] = 100, ["offset"] = 0, ["includeVideo"] = false
+            }, ct);
+            var liked = Rows(lists, "playlist").FirstOrDefault(row =>
+                Text(row, "userId") == user && Number(row, "specialType") == 5);
+            if (liked.ValueKind != JsonValueKind.Object) return likes;
+            var detail = await RequestAsync("/api/v6/playlist/detail", new() {
+                ["id"] = RawId(Text(liked,"id")), ["n"] = 100000, ["s"] = 0
+            }, ct);
+            if (user != UserId || !LoggedIn) throw new OperationCanceledException();
+            if (!detail.TryGetProperty("playlist", out var playlist) || playlist.ValueKind != JsonValueKind.Object) return likes;
+            var ids = Rows(playlist, "trackIds").Select(t => Text(t,"id")).ToArray();
+            return FavoriteOrder(likes, ids.Length == 0 ? Rows(playlist, "tracks").Select(t => Text(t,"id")) : ids);
+        }
+        catch (Exception e) when (e is ApiException or System.Net.Http.HttpRequestException)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (user != UserId || !LoggedIn) throw new OperationCanceledException();
+            return likes;
+        }
+    }
     private async Task<List<string>> LikeIdsAsync(CancellationToken ct)
     {
         await EnsureAccountAsync(ct);
@@ -60,7 +97,7 @@ public sealed partial class NeteaseClient
             throw new ApiException("网易云未返回喜欢列表，请稍后刷新。");
         var ids = array.EnumerateArray().Select(x => x.ToString()).Distinct().ToList();
         _liked = ids.Select(x => "ncm:" + x).ToHashSet();
-        if (_latestLike != null && ids.Remove(_latestLike)) ids.Insert(0, _latestLike);
+
         return ids;
     }
 
@@ -76,8 +113,7 @@ public sealed partial class NeteaseClient
                 if (UserId != account) throw new OperationCanceledException();
                 return (await LikeIdsAsync(ct)).Contains(raw);
             }, star, ct);
-        if (star) _latestLike = raw;
-        else if (_latestLike == raw) _latestLike = null;
+
     }
 
     internal static async Task VerifyLikeAsync(Func<Task> write, Func<Task<bool>> read, bool expected, CancellationToken ct)
@@ -99,11 +135,11 @@ public sealed partial class NeteaseClient
             var root = await RequestAsync("/api/v3/discovery/recommend/songs", new(), ct);
             return Rows(root.GetProperty("data"), "dailySongs").Select(Song).ToList();
         }
-        return await DetailsAsync((await LikeIdsAsync(ct)).Take(60), ct);
+        return await DetailsAsync((await OrderedLikesAsync(ct)).Take(60), ct);
     }
     private async Task<List<Track>> FavoritesAsync(CancellationToken ct)
     {
-        return await DetailsAsync(await LikeIdsAsync(ct), ct);
+        return await DetailsAsync(await OrderedLikesAsync(ct), ct);
     }
     private async Task<List<Track>> PlaylistAsync(string id, int offset, int limit, CancellationToken ct)
     {

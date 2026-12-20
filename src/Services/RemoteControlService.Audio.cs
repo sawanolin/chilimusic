@@ -31,13 +31,20 @@ internal sealed partial class RemoteControlService
             if (range != null) headers["Content-Range"] = $"bytes {start}-{end}/{total}";
             return new(range == null ? 200 : 206, AudioType(track), [], headers, length, (output, token) => LanHttpServer.CopyAudioAsync(input, output, length, false, token), input);
         }
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromSeconds(25));
         HttpResponseMessage response; try { response = await _vm.Api.OpenPhoneStreamAsync(track, query.GetValueOrDefault("format") == "mp3", range, timeout.Token); } catch (ApiException) { return Error("音频加载失败，请检查电脑端曲库连接", 400); }
+        timeout.CancelAfter(Timeout.InfiniteTimeSpan);
         var body = await response.Content.ReadAsStreamAsync(ct); var extra = new Dictionary<string, string>();
         if (response.Content.Headers.ContentRange is { } contentRange) extra["Content-Range"] = contentRange.ToString();
         if (response.Headers.AcceptRanges.Contains("bytes")) extra["Accept-Ranges"] = "bytes";
         long? size = response.Content.Headers.ContentLength; string contentType = response.Content.Headers.ContentType?.MediaType ?? AudioType(track);
         return new((int)response.StatusCode, contentType, [], extra, size, (output, token) => LanHttpServer.CopyAudioAsync(body, output, size, size == null, token), response);
     }
-    private static string AudioType(Track track) => track.Suffix?.ToLowerInvariant() switch { "mp3" => "audio/mpeg", "m4a" or "aac" => "audio/mp4", "flac" => "audio/flac", "wav" => "audio/wav", "ogg" or "opus" => "audio/ogg", _ => "application/octet-stream" };
+    private static string AudioType(Track track) => track.Suffix?.ToLowerInvariant() switch
+    {
+        "mp3" => "audio/mpeg", "m4a" or "mp4" or "alac" => "audio/mp4", "aac" => "audio/aac",
+        "flac" => "audio/flac", "wav" => "audio/wav", "ogg" or "oga" or "opus" => "audio/ogg",
+        "aif" or "aiff" => "audio/aiff", "wma" => "audio/x-ms-wma", "ape" => "audio/ape",
+        "wv" => "audio/wavpack", "dsf" => "audio/dsf", "dff" => "audio/dff", _ => "application/octet-stream"
+    };
 }

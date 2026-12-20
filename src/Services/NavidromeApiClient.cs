@@ -98,7 +98,7 @@ public class NavidromeApiClient : IDisposable
     }
     internal virtual async Task<HttpResponseMessage> OpenPhoneStreamAsync(Track track, bool mp3, string? range, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, mp3 ? Url("stream", ("id", track.Id), ("format", "mp3"), ("maxBitRate", "256")) : Url("stream", ("id", track.Id)));
+        using var request = new HttpRequestMessage(HttpMethod.Get, mp3 ? Url("stream", ("id", track.Id), ("format", "mp3"), ("maxBitRate", "320")) : Url("stream", ("id", track.Id), ("format", "raw")));
         if (range != null && System.Net.Http.Headers.RangeHeaderValue.TryParse(range, out var parsed) && parsed.Ranges.Count == 1) request.Headers.Range = parsed;
         var response = await SendAsync(request, ct); string type = response.Content.Headers.ContentType?.MediaType ?? "";
         if (type.StartsWith("text/") || type.Contains("json") || type.Contains("xml")) { response.Dispose(); throw new ApiException("服务器未提供可播放音频。"); }

@@ -36,7 +36,8 @@ public sealed class MusicApiClient : NavidromeApiClient
     }
     public override Task<byte[]> CoverAsync(string id, CancellationToken ct) => id.StartsWith("ncm-cover:", StringComparison.Ordinal) ? Netease.CoverAsync(id[10..], ct) : base.CoverAsync(id, ct);
     public override Task<string?> ProbeTypeAsync(string id, CancellationToken ct) => id.StartsWith("ncm:", StringComparison.Ordinal) ? Task.FromResult<string?>(null) : base.ProbeTypeAsync(id, ct);
-    internal override Task<HttpResponseMessage> OpenPhoneStreamAsync(Track track, bool mp3, string? range, CancellationToken ct) => track.IsNetease ? Netease.OpenAudioAsync(track, settings.NeteaseQuality, mp3, range, ct) : base.OpenPhoneStreamAsync(track, mp3, range, ct);
+    internal override Task<HttpResponseMessage> OpenPhoneStreamAsync(Track track, bool mp3, string? range, CancellationToken ct) =>
+        track.IsNetease ? Netease.OpenAudioAsync(track, "auto", mp3, range, ct) : base.OpenPhoneStreamAsync(track, mp3, range, ct);
     public override Task DownloadAsync(string id, string destination, long maxBytes, IProgress<(long Bytes, long? Total)>? progress, CancellationToken ct)
     {
         if (id.StartsWith("ncm:", StringComparison.Ordinal)) return Netease.DownloadAsync(id, settings.DownloadQuality, destination, maxBytes, progress, ct);

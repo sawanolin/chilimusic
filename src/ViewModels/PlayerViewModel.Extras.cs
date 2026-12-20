@@ -135,8 +135,9 @@ public sealed partial class PlayerViewModel
         {
             double savedPosition = Position; bool paused = Player.IsPaused;
             if (Settings.DeviceDisconnectPause) { PausePlayback(); SetPlaybackFailure("输出设备已断开，重新连接设备后点击重试。"); return; }
+            Settings.AudioDevice = "auto";
             if (Settings.Exclusive) Volume = Math.Min(Volume,10);
-            Settings.AudioDevice = "auto"; Player.Set("audio-device", "auto"); SaveSettings();
+            Player.Set("audio-device", "auto"); SaveSettings();
             _restorePosition = savedPosition; if (Index >= 0) { await PlayAsync(Index, true); if (paused) PausePlayback(); } Status = "输出设备已断开，已从原进度切到系统默认设备"; return;
         }
         await ReconnectAsync();

@@ -71,7 +71,7 @@ internal sealed class ListeningWindow : DialogShell
             Button Seat(string text,int i)=>Button(text,()=>Change("seat",index:i),room.Seat==i);
             var buttons=Buttons(Button("− 0.5",()=>_vm.Volume-=.5), Button("+ 0.5",()=>_vm.Volume+=.5), _mute,
                 Seat("电脑前",0),Seat("沙发",1),Seat("耳机",2));
-            _stack.Children.Add(Card("播放输出",_level,_volume,buttons,exclusive,Hint("启用独占、独占启动或更换独占设备时，起始音量最高 10%。之后可手动调至 100%。")));
+            _stack.Children.Add(Card("播放输出",_level,_volume,buttons,exclusive,Hint("独占与共享模式分别记住音量。独占模式由播放器直接调节 0–100%，首次使用或切换设备从 10% 以内开始。")));
             _stack.Children.Add(room.Seat==2 ? Headphones(room) : Speaker(room.Speaker));
             var preset=room.Presets[room.Seat];
             var devices=_vm.Player.AudioDevices().Prepend(new AudioDevice("","保持当前设备")).ToList();

@@ -85,7 +85,32 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     private bool _progressMoving;
     public string ModeIcon => Settings.Mode switch { PlayMode.Shuffle => "\uE8B1", PlayMode.RepeatOne => "\uE8ED", PlayMode.RepeatAll => "\uE8EE", _ => "\uE72A" };
     public string ModeText => Settings.Mode switch { PlayMode.RepeatAll => "列表循环", PlayMode.RepeatOne => "单曲循环", PlayMode.Shuffle => "随机播放", _ => "顺序播放" };
-    public double Volume { get => Settings.Volume; set { Settings.Volume = Math.Clamp(value, 0, 100); Player.Volume = Settings.Volume; Changed(); SaveSettingsSoon(); } }
+    // mpv's volume is a software gain. Never derive it from an endpoint or
+    // session volume, including while WASAPI owns the output exclusively.
+    public double Volume
+    {
+        get => Settings.Volume;
+        set
+        {
+            if (!double.IsFinite(value)) return;
+            Settings.Volume = Math.Clamp(value, 0, 100);
+            StoreGain(Settings);
+            Player.Volume = Settings.Volume;
+            Changed(); SaveSettingsSoon();
+        }
+    }
+    private static void StoreGain(AppSettings settings)
+    {
+        if (settings.Exclusive)
+        {
+            settings.ExclusiveVolume = settings.Volume;
+            settings.ExclusiveVolumeDevice = settings.AudioDevice;
+        }
+        else settings.SharedVolume = settings.Volume;
+    }
+    private static double ExclusiveGain(AppSettings settings) =>
+        settings.ExclusiveVolumeDevice == settings.AudioDevice && settings.ExclusiveVolume is double gain
+            ? Math.Clamp(gain, 0, 100) : Math.Clamp(settings.Volume, 0, 10);
     public bool IsShuffle => Settings.Mode == PlayMode.Shuffle;
     public string MuteText => Settings.Mute ? "取消静音" : "静音";
     public string VolumeIcon => Settings.Mute ? "\uE74F" : Volume switch
@@ -114,7 +139,8 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     private double _restorePosition;
     public PlayerViewModel(AppSettings settings, string password)
     {
-        if (settings.Exclusive) settings.Volume=Math.Clamp(settings.Volume,0,10);
+        settings.Volume = settings.Exclusive ? ExclusiveGain(settings) : Math.Clamp(settings.Volume, 0, 100);
+        StoreGain(settings);
         try { settings.Listening.Validate(); } catch (Exception e) when (e is ArgumentException or NullReferenceException) { settings.Listening = new(); }
         Settings = settings; ApplyLyricAppearance(); Password = password; Api = new(settings, password); Player = new(settings); ApplyAudioProcessing(); Covers = new(Api);
         LocalLibrary = new(settings); Lyrics = new(Api); Offline = new(Api, settings); Playlists = new();
@@ -170,11 +196,17 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDisposabl
     {
         bool active = !Player.IsIdle, paused = Player.IsPaused; double position = Position;
         bool outputChanged = Settings.AudioDevice != updated.AudioDevice || Settings.Exclusive != updated.Exclusive;
+        StoreGain(Settings);
+        updated.SharedVolume = Settings.SharedVolume;
+        updated.ExclusiveVolume = Settings.ExclusiveVolume;
+        updated.ExclusiveVolumeDevice = Settings.ExclusiveVolumeDevice;
         if (outputChanged)
         {
             StopProbe();
-            if (updated.Exclusive) { updated.Volume=Math.Clamp(updated.Volume,0,10); Player.Volume=updated.Volume; }
+            updated.Volume = updated.Exclusive ? ExclusiveGain(updated) : updated.SharedVolume ?? Math.Min(Settings.Volume,10);
         }
+        else updated.Volume = Settings.Volume;
+        StoreGain(updated);
         _undo=null; TuningRevision++;
         bool connectionChanged = Settings.Server != updated.Server || Settings.Username != updated.Username || Password != password || Settings.AllowUntrustedCertificate != updated.AllowUntrustedCertificate;
         if (outputChanged || connectionChanged) { CancelPrepared(); Player.Stop(); _loaded = false; _timer.Stop(); _playCts.Cancel(); Offline.ProtectedPath = null; }

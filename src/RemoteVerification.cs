@@ -23,11 +23,38 @@ internal static class RemoteVerification
             await vm.LocalLibrary.InitializeAsync(); await vm.LocalLibrary.ImportAsync([wave]);
             var local = vm.LocalLibrary.Snapshot.First(t => t.LocalPath == wave); local.Title = "夜晚散步 · 一个很长的中文歌名与英文 Mixed Title"; local.Artist = "chilimusic"; local.Album = "本地音乐";
             vm.ReplaceQueue([local, new Track { Id = "qa2", Title = "第二首 <script>alert(1)</script>", Artist = "中文歌手与英文 Artist", Album = "手机播放验证", LocalPath = wave, Suffix = "wav", Duration = 40 }]); await vm.PlayAsync(0); await Task.Delay(1200); vm.PausePlayback();
+            Check(NeteaseClient.FavoriteOrder(["6","8","2","4","2"],["4","2","1","2","6"]).SequenceEqual(["4","2","6","8"]),
+                "liked playlist order, duplicates, missing or removed entries");
+            if (Environment.GetEnvironmentVariable("CHILIMUSIC_QA_GAIN") == "1")
+            {
+                vm.Volume=68; vm.Tune("exclusive",1);
+                Check(vm.Volume<=10 && vm.Player.Get("audio-exclusive")=="yes","first exclusive output");
+                foreach(double gain in new double[]{0,37.5,100,42})
+                {
+                    vm.Volume=gain;
+                    Check(Math.Abs(vm.Player.Volume-gain)<.01,"exclusive software gain");
+                }
+                vm.Tune("exclusive",0); Check(vm.Volume==68,"shared volume restored");
+                vm.Tune("exclusive",1); Check(vm.Volume==42,"exclusive volume restored");
+                vm.Tune("exclusive",0); vm.Volume=0;
+                Record("exclusiveGain","PASS");
+            }
             var shared = IPAddress.Parse("100.64.0.10");
             Check(LanNetworks.SameSharedSubnet(shared, IPAddress.Parse("100.64.1.1"), 23) &&
                 !LanNetworks.SameSharedSubnet(shared, IPAddress.Parse("100.64.2.1"), 23) &&
                 !LanNetworks.SameSharedSubnet(shared, IPAddress.Parse("100.64.0.2"), 10), "shared Wi-Fi subnet scope");
             app.Remote.Start(47833,true); var origin = "http://127.0.0.1:" + app.Remote.Port;
+            if (Environment.GetEnvironmentVariable("CHILIMUSIC_QA_ANDROID") == "1")
+            {
+                var folder=Path.Combine(Store.Root,"formats");
+                await vm.LocalLibrary.ImportAsync(Directory.GetFiles(folder));
+                var music=vm.LocalLibrary.Snapshot.Where(t=>Path.GetDirectoryName(t.LocalPath)==folder).OrderBy(t=>t.LocalPath).ToArray();
+                Check(music.Length>=4,"test tracks");
+                vm.ReplaceQueue(music); await vm.PlayAsync(0); await Task.Delay(650); vm.PausePlayback();
+                File.WriteAllText(Path.Combine(Store.Root,"test-pair.txt"),app.Remote.PairCode);
+                for (int i=0;i<1200 && !File.Exists(Path.Combine(Store.Root,"finished"));i++) await Task.Delay(1000);
+                return;
+            }
             var cookie = new CookieContainer(); using var http = new HttpClient(new HttpClientHandler { UseProxy = false, CookieContainer = cookie }) { BaseAddress = new Uri(origin), Timeout = TimeSpan.FromSeconds(20) };
             string token = "";
             async Task<HttpResponseMessage> Send(string path, object? body = null, bool auth = true, string? requestOrigin = null)

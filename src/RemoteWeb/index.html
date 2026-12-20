@@ -132,6 +132,9 @@
         <h1>连接电脑</h1>
         <p>在电脑端开启“手机遥控”，<br />输入电脑上显示的六位配对码。</p>
         <form id="pair-form">
+          <button type="button" id="scan-code" class="primary" hidden>扫描电脑二维码</button>
+          <label id="host-label" for="desktop-host" hidden>电脑地址</label>
+          <input id="desktop-host" hidden type="text" autocomplete="off" spellcheck="false" placeholder="192.168.1.10:47831"/>
           <label for="code">配对码</label
           ><input
             id="code"
@@ -182,6 +185,7 @@
               歌词
             </button>
           </div>
+          <p id="decode-info" class="footnote" hidden></p>
           <div
             class="artwork"
             id="artwork"
@@ -266,6 +270,7 @@
             <button data-position="1">沙发</button>
             <button data-position="2">耳机</button>
           </div>
+          <button class="text-button wide" id="pin-widget" hidden>添加桌面微件</button>
           <section class="card next-card">
             <div class="section-heading">
               <h2>接下来</h2>
@@ -406,7 +411,7 @@
               ><button data-seat="2">耳机</button>
             </div>
             <div class="section-heading">
-              <h2>播放音量</h2>
+              <h2 id="volume-label">播放音量</h2>
               <strong id="volume-readout"></strong>
             </div>
             <input
@@ -430,8 +435,7 @@
                 role="switch"
             /></label>
             <p>
-              启用独占、独占启动或更换独占设备时，起始音量最高
-              10%。之后可手动调至 100%。
+              电脑的独占音量单独保存，可调 0–100%。首次开启或更换独占设备时从 10% 以内开始。
             </p>
           </div>
           <div class="card tuning-card" id="speaker">

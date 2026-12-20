@@ -1,0 +1,16 @@
+ChiliMusic for Android
+This application uses the following unmodified components.
+
+LibVLC for Android 3.6.5, Copyright VideoLAN and contributors.
+LGPL-2.1. See LGPL-2.1.txt. The native libraries are loaded dynamically.
+Source and build instructions:
+https://code.videolan.org/videolan/libvlcjni/-/tree/965e864
+https://code.videolan.org/videolan/vlc/-/tree/4cbf73c397
+Android bindings and binaries: org.videolan.android:libvlc-all:3.6.5
+
+ZXing core 3.5.3, Copyright ZXing authors.
+Apache-2.0. See Apache-2.0.txt.
+https://github.com/zxing/zxing/tree/zxing-3.5.3
+
+The application source, including the packaging script, is available at
+https://github.com/sawanolin/chilimusic. See LICENSE.txt.

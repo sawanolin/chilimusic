@@ -1043,11 +1043,88 @@ summary {
 .quick-seats button[aria-pressed=true]{background:color-mix(in srgb,currentColor 12%,transparent);font-weight:650}
 #deck .quick-seats{margin:0}
 #deck .quick-seats button{min-height:26px;font-size:12px}
-#wall{grid-template-rows:minmax(0,1fr) max(20%,calc(150px + var(--safe)))}
+#wall {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  width: 100%;
+}
+#mosaic, #deck, #wall-now, .deck-line, .wall-head > * { min-width: 0; }
+#deck { min-height: calc(clamp(158px, 22dvh, 210px) + var(--safe)); gap: 2px; }
+#wall-now { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#wall-seek { margin: 0; min-width: 0; }
+.wall-head { flex-wrap: wrap; justify-content: center; }
+#deck .quick-seats button { padding: 2px 9px; }
+#decode-info { color: var(--accent-text); font-size: 12px; margin: -6px 0 10px; }
+#pin-widget { font-size: 14px; margin-bottom: 8px; }
+.lyrics-mode #pin-widget { display: none; }
+@media (max-height: 500px) {
+  #deck .quick-seats { display: none; }
+  #deck { min-height: calc(124px + var(--safe)); }
+  #wall-toggle { height: 44px; width: 44px; }
+}
+@media (max-width: 335px) {
+  #deck { padding-inline: 3%; }
+  #deck .icon { width: 40px; }
+  .wall-head button { padding-inline: 7px; }
+}
 #wall.in-pool #deck{background:#02121e;color:#e7fafb;--text:#e7fafb;--accent:#84d9d6}
 .wall-head{gap:4px;left:3%;right:3%}
 .wall-head>*{font-size:12px;padding:6px 10px;white-space:nowrap}
 @media(max-width:375px){#wall-caption{display:none}}
+
+/* Leave the hit areas around the transport controls intact on small phones. */
+body:not(.stage-mode) .shell { padding-inline: clamp(12px, 4vw, 22px); padding-top: calc(2px + env(safe-area-inset-top,0px)); }
+header { min-height: 42px; margin-bottom: 5px; gap: 5px; }
+.brand { font-size: 17px; gap: 6px; }
+.brand i { height: 18px; }
+.connection, #reconnect { font-size: 12px; }
+.tabs { padding: 4px 10px calc(4px + var(--safe)); }
+.tabs button { font-size: 11px; padding: 3px 0; gap: 1px; }
+.tabs svg { width: 20px; height: 20px; }
+#mini-player { padding: 0 0 3px; margin-bottom: 3px; }
+#mini-player .song-title { font-size: 13px; }
+#mini-art { width: 34px; height: 34px; }
+#mini-title { gap: 8px; }
+.player-top { margin-bottom: 10px; }
+.player-top .output { padding: 3px; }
+.player-top button { font-size: 13px; min-height: 35px; }
+#decode-info { margin: -2px 0 7px; font-size: 11px; }
+@media (orientation:portrait) {
+  .artwork { width: min(65%,28svh,264px); margin: 0 auto 12px; }
+}
+.song-heading h1 { font-size: 18px; }
+.song-heading p { margin-top: 1px; font-size: 12px; }
+#seek { margin: 1px 0 -6px; }
+.play-controls { margin: 3px auto; }
+#play-button { width: 54px; height: 54px; }
+#play-button svg { width: 24px; height: 24px; }
+.volume { margin-bottom: 3px; }
+.quick-seats { margin: 3px 0; }
+#pin-widget { margin: 0 auto 4px; min-height: 38px; font-size: 13px; }
+.next-card { padding: 6px 12px; }
+.section-heading h1, .section-heading h2, .results-head h2 { font-size: 16px; }
+.library-heading, .library-view, #queue-list { margin-top: 6px; }
+#search-form button, #library select, #album-back { min-height: 38px; font-size: 13px; padding: 5px 10px; }
+#search-form input { min-height: 38px; padding-block: 4px; }
+#library select { flex: 1; }
+#cloud-links, #search-kinds { margin-top: 7px; gap: 3px; }
+#cloud-links button, #search-kinds button { font-size: 12px; gap: 3px; padding: 5px 0; }
+#cloud-links svg { width: 20px; height: 20px; }
+.results-head { margin: 7px 0 3px; min-height: 35px; }
+.results-head button { min-height: 38px; font-size: 13px; }
+#library-list, #artist-albums, #queue-list { padding: 2px 8px; }
+.song-row { padding: 4px 0; gap: 1px; }
+.song-main { gap: 8px; }
+.thumb { width: 37px; height: 37px; border-radius: 6px; }
+.song-title { font-size: 14px; font-weight: 550; }
+.song-artist { font-size: 12px; margin-top: 0; }
+.song-row .icon { width: 40px; }
+.song-row .icon svg { width: 18px; height: 18px; }
+@media (max-height:640px) and (orientation:portrait) {
+  .artwork { width: min(54%,24svh); }
+  .song-heading h1 { font-size: 16px; }
+}
 #seek-preview{position:fixed;z-index:1000;pointer-events:none;display:grid;gap:3px;width:min(82vw,335px);text-align:center;background:#0a1b29ed;color:white;padding:11px 15px;border-radius:10px;font-size:14px}
 #seek-preview b{color:#acede7;font-variant-numeric:tabular-nums}
 #seek-preview span{font-size:12px;opacity:.67}

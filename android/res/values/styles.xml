@@ -1,0 +1,12 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">#A43B5E</item>
+        <item name="android:windowBackground">#FCF5F7</item>
+        <item name="android:statusBarColor">#FCF5F7</item>
+        <item name="android:navigationBarColor">#FCF5F7</item>
+    </style>
+    <string name="widget_description">查看当前歌曲，控制电脑或手机播放</string>
+</resources>

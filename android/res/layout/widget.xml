@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:padding="10dp" android:background="@drawable/panel" android:id="@+id/open">
+    <ImageView android:id="@+id/art" android:layout_width="76dp" android:layout_height="76dp" android:scaleType="centerCrop" android:src="@drawable/chili" android:contentDescription="打开播放器"/>
+    <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="12dp">
+        <TextView android:id="@+id/title" android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" android:layout_height="wrap_content" android:layout_width="match_parent" android:singleLine="true" android:ellipsize="end" android:text="ChiliMusic"/>
+        <TextView android:id="@+id/subtitle" android:textColor="#F4C8D6" android:textSize="12sp" android:layout_height="wrap_content" android:layout_width="match_parent" android:singleLine="true" android:ellipsize="end" android:text="轻点连接电脑"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="40dp" android:orientation="horizontal">
+            <ImageButton android:id="@+id/previous" android:contentDescription="上一首" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:background="?android:attr/selectableItemBackgroundBorderless" android:src="@drawable/previous"/>
+            <ImageButton android:id="@+id/play" android:contentDescription="播放或暂停" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:background="?android:attr/selectableItemBackgroundBorderless" android:src="@drawable/play"/>
+            <ImageButton android:id="@+id/next" android:contentDescription="下一首" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:background="?android:attr/selectableItemBackgroundBorderless" android:src="@drawable/next"/>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

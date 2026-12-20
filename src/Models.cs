@@ -91,6 +91,9 @@ public sealed class AppSettings
     public bool NotifyTrack { get; set; }
     public string Theme { get; set; } = "System";
     public double Volume { get; set; } = 80;
+    public double? SharedVolume { get; set; }
+    public double? ExclusiveVolume { get; set; }
+    public string ExclusiveVolumeDevice { get; set; } = "";
     public bool Mute { get; set; }
     public PlayMode Mode { get; set; }
     public int CoverCacheMb { get; set; } = 200;

@@ -1,7 +1,8 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 let gestureRevision = 0;
-let token = sessionStorage.getItem("chili-token") || "",
+const android = window.ChiliAndroid;
+let token = android ? (android.connected() ? "app" : "") : sessionStorage.getItem("chili-token") || "",
   state = null,
   page = "player",
   busy = false,
@@ -91,7 +92,33 @@ function colors(data) {
   document.documentElement.style.colorScheme = state?.dark ? "dark" : "light";
   document.querySelector('meta[name="theme-color"]').content = data.bg;
 }
+const calls = new Map();
+let callId = 0;
+window.chiliResult = (id, status, raw) => {
+  const pending = calls.get(id);
+  if (!pending) return;
+  calls.delete(id);
+  clearTimeout(pending.timeout);
+  try {
+    const data = JSON.parse(raw);
+    if (status === 401 && pending.path !== "/api/pair") unpair();
+    if (status === 200) pending.resolve(data);
+    else pending.reject(new Error(data.error || "操作失败，请重试"));
+  } catch { pending.reject(new Error("电脑返回的数据不完整")); }
+};
+function nativeRequest(path, body) {
+  return new Promise((resolve,reject) => {
+    const id = ++callId;
+    const timeout = setTimeout(() => {
+      calls.delete(id);
+      reject(new Error("连接超时，请检查电脑和手机的网络"));
+    }, 45000);
+    calls.set(id,{resolve,reject,path,timeout});
+    android.request(id,path,body === undefined ? "" : JSON.stringify(body));
+  });
+}
 async function api(path, body, signal) {
+  if (android) return nativeRequest(path, body);
   const headers = {};
   if (token) headers["X-Chili-Token"] = token;
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -162,7 +189,20 @@ async function poll() {
     polling = false;
   }
 }
+const phoneGain = JSON.parse(localStorage.getItem("chili-phone-volume") || '{"volume":80,"mute":false}');
+function changeGain(volume, mute) {
+  Object.assign(phoneGain,{volume, mute});
+  localStorage.setItem("chili-phone-volume", JSON.stringify(phoneGain));
+  if (android) android.gain(volume, mute);
+  else { audio.volume = volume/100; audio.muted = mute; }
+}
 async function command(action, extra = {}) {
+  if (state?.output === "phone" && (action === "volume" || action === "mute")) {
+    if (!state.phoneOwner) { toast("请在播放设备上调节音量"); return; }
+    changeGain(action === "volume" ? extra.value : phoneGain.volume, action === "mute" ? !phoneGain.mute : phoneGain.mute);
+    render({...state});
+    return state;
+  }
   if (busy) {
     toast("操作处理中，请稍后再试");
     return;
@@ -182,6 +222,7 @@ async function command(action, extra = {}) {
   }
 }
 function render(data) {
+  if (data.phoneOwner && data.output === "phone") Object.assign(data,phoneGain);
   if (!state) {
     $("source").value =
       data.catalog === "navidrome" ? "server" : data.catalog || "local";
@@ -195,7 +236,7 @@ function render(data) {
     b.setAttribute("aria-pressed",String(i===data.seat));
     b.title=data.seatTips[i]+(data.output==="phone"?" · 仅影响电脑输出":"");
   });
-  if (first) switchPage("wall");
+  if (first) switchPage(android ? "library" : "wall");
   else renderExtras(data);
   positionSampleAt = performance.now();
   startProgress();
@@ -268,8 +309,10 @@ function render(data) {
     data.output === "computer"
       ? "音乐由电脑播放"
       : data.phoneOwner
-        ? "音乐由这台手机播放 · 电脑需保持开启"
+        ? "这台手机播放 · 音量独立于电脑"
         : "音乐正由另一台手机播放";
+  $("decode-info").hidden = !data.phoneOwner || !data.current;
+  $("decode-info").textContent = android ? android.quality() : audioFallback ? "浏览器兼容播放 · MP3" : "原始音频流 · 浏览器解码";
   $("source").querySelector('[value="server"]').disabled = !data.server;
   if (!data.server && $("source").value === "server") {
     $("source").value = data.netease ? "netease" : "local";
@@ -720,19 +763,8 @@ function goBack() {
   drawLibrary();
   window.scrollTo(0,prev.y);
 }
-function audioFormat(track) {
-  const type = {
-    mp3: "audio/mpeg",
-    flac: "audio/flac",
-    m4a: "audio/mp4",
-    aac: "audio/mp4",
-    wav: "audio/wav",
-    ogg: "audio/ogg",
-    opus: "audio/ogg",
-  }[track.format.toLowerCase()];
-  return type && audio.canPlayType(type) ? "original" : "mp3";
-}
 function syncAudio(data) {
+  if (android) return;
   if (data.output !== "phone" || !data.phoneOwner) {
     if (audioKey) stopAudio();
     return;
@@ -749,8 +781,7 @@ function syncAudio(data) {
     audio.src =
       "/api/audio?key=" +
       encodeURIComponent(audioKey) +
-      "&format=" +
-      audioFormat(data.current);
+      "&format=original";
     audio.load();
   }
   if (audio.readyState >= 1 && !seeking && seekRevision !== data.seekRevision)
@@ -770,6 +801,25 @@ function syncAudio(data) {
     navigator.mediaSession.playbackState = data.playing ? "playing" : "paused";
   }
 }
+if (android) {
+  document.documentElement.classList.add("native");
+  $("scan-code").hidden = $("desktop-host").hidden = $("host-label").hidden = false;
+  $("desktop-host").value = android.address();
+  $("desktop-host").required = true;
+  $("scan-code").onclick = () => android.scan();
+  $("pin-widget").hidden = false;
+  $("pin-widget").onclick = () => android.pin();
+  window.chiliScanned = host => { $("desktop-host").value = host; $("code").focus(); };
+  window.chiliBack = () => {
+    if ($("playlist-picker").open) $("playlist-picker").close();
+    else if (page === "library" && (collection || searchTerm)) goBack();
+    else if (page === "wall" && state?.wall?.pool) command("pool-close");
+    else if (page === "player" && lyricsOpen) toggleLyrics();
+    else if (page !== "library" && state) switchPage("library");
+    else android.background();
+  };
+  android.gain(phoneGain.volume,phoneGain.mute);
+}
 $("reconnect").addEventListener("click", () => poll());
 window.addEventListener("online", () => poll());
 $("pair-form").addEventListener("submit", async (event) => {
@@ -777,9 +827,10 @@ $("pair-form").addEventListener("submit", async (event) => {
   $("pair-button").disabled = true;
   $("pair-error").textContent = "";
   try {
-    const data = await api("/api/pair", { code: $("code").value.trim() });
+    const data = await api("/api/pair", { code: $("code").value.trim(), ...(android ? {host:$("desktop-host").value.trim()} : {}) });
     token = data.token;
-    sessionStorage.setItem("chili-token", token);
+    $("code").value = "";
+    if (!android) sessionStorage.setItem("chili-token", token);
     await poll();
   } catch (error) {
     $("pair-error").textContent = error.message;
@@ -788,6 +839,7 @@ $("pair-form").addEventListener("submit", async (event) => {
   }
 });
 $("logout").addEventListener("click", async () => {
+  if (!confirm("断开与电脑的连接？下次需要重新配对。")) return;
   try {
     await api("/api/logout", {});
   } catch {}
@@ -800,7 +852,7 @@ document
   .querySelectorAll("[data-action]")
   .forEach((b) => b.addEventListener("click", () => command(b.dataset.action)));
 $("play-button").addEventListener("click", () => {
-  if (state?.output === "phone" && state.phoneOwner && audio.paused) {
+  if (!android && state?.output === "phone" && state.phoneOwner && audio.paused) {
     audio.play().catch(() => toast("音频无法播放，请换用支持此格式的浏览器"));
     command("play");
   } else command("toggle");
@@ -809,7 +861,7 @@ $("phone-output").addEventListener("click", () => command("output-phone"));
 $("computer-output").addEventListener("click", () =>
   command(
     "output-computer",
-    state?.phoneOwner
+    !android && state?.phoneOwner
       ? {
           value: Math.max(
             0,
@@ -829,7 +881,7 @@ $("mute").addEventListener("click", () => command("mute"));
 $("volume").addEventListener("input", () => {
   volumeDragging = true;
   $("volume-value").textContent = $("volume").value;
-  if (state?.phoneOwner) audio.volume = Number($("volume").value) / 100;
+  if (state?.phoneOwner) changeGain(Number($("volume").value),phoneGain.mute);
 });
 $("volume").addEventListener("change", () => {
   volumeDragging = false;
@@ -916,8 +968,9 @@ audio.addEventListener("error", () => {
   if (
     audioKey &&
     !audioFallback &&
-    !state?.current?.local &&
-    audio.src.includes("format=original")
+    !state?.current?.local && !state?.current?.netease &&
+    audio.src.includes("format=original") &&
+    confirm("浏览器无法解码这首歌。是否临时改用服务器的 MP3 兼容流？")
   ) {
     audioFallback = true;
     audio.src =
@@ -932,7 +985,7 @@ audio.addEventListener("error", () => {
     command("pause");
   }
 });
-if ("mediaSession" in navigator) {
+if (!android && "mediaSession" in navigator) {
   for (const [name, action] of Object.entries({
     play: "play",
     pause: "pause",
@@ -947,7 +1000,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) poll();
 });
 setInterval(() => {
-  if (!document.hidden || state?.phoneOwner) poll();
+  if (!document.hidden || (!android && state?.phoneOwner)) poll();
 }, 1250);
 api("/api/info")
   .then((data) => {
@@ -1230,6 +1283,7 @@ function renderExtras(data) {
     else { disposePool(); syncWall(data.wall); }
   }
   if (page === "tuning") {
+    $("volume-label").textContent = data.output === "phone" ? "手机音量" : data.exclusive ? "电脑独占音量" : "电脑音量";
     if (!adjusting) {
       $("fine-volume").value = data.volume;
       $("volume-readout").textContent = data.volume + "%";

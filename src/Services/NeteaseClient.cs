@@ -91,7 +91,7 @@ public sealed partial class NeteaseClient : IDisposable
     {
         var root = await RequestAsync("/api/w/nuser/account/get", ct: ct);
         if (!root.TryGetProperty("profile", out var profile) || profile.ValueKind != JsonValueKind.Object) throw new ApiException("网易云登录已失效，请重新扫码。");
-        string user = NavidromeApiClient.Text(profile, "userId"); if (user != _login.UserId) { _liked = null; _latestLike = null; _addresses.Clear(); }
+        string user = NavidromeApiClient.Text(profile, "userId"); if (user != _login.UserId) { _liked = null; _addresses.Clear(); }
         _login = _login with { UserId = user, Nickname = NavidromeApiClient.Text(profile, "nickname") }; SaveAccount(); try { await LoadLikesAsync(ct); } catch (ApiException) { } AccountChanged?.Invoke();
     }
     private void SaveAccount()
@@ -101,7 +101,7 @@ public sealed partial class NeteaseClient : IDisposable
     }
     public void RemoveAccount()
     {
-        _addresses.Clear(); _liked = null; _latestLike = null;
+        _addresses.Clear(); _liked = null;
         foreach (Cookie cookie in _cookies.GetCookies(new Uri("https://music.163.com"))) cookie.Expired = true;
         _login = new("", _login.DeviceId); AddCookie("os", "pc"); AddCookie("appver", "3.1.1"); AddCookie("deviceId", _login.DeviceId); Store.Write("netease-account.json", _login); AccountChanged?.Invoke();
     }

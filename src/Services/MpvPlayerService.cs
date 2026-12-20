@@ -58,6 +58,7 @@ public sealed class MpvPlayerService : IAudioPlayer
             // Optional tuning must not prevent startup with a different libmpv build.
             if (mpv_set_option_string(_handle, "audio-swresample-o", "filter_size=64,phase_shift=10") < 0) Store.Log("WARNING", "当前音频引擎使用默认重采样设置。");
             Option("demuxer-max-back-bytes", "4194304"); Option("network-timeout", "15"); Option("volume", settings.Volume.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Option("volume-max", "100");
             Option("mute", settings.Mute ? "yes" : "no");
             if (mpv_initialize(_handle) < 0) throw new InvalidOperationException("libmpv 初始化失败。");
         }

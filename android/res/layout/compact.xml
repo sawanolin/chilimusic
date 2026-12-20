@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/open"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal"
+    android:gravity="center_vertical" android:paddingHorizontal="7dp" android:background="@drawable/panel">
+    <ImageView android:id="@+id/art" android:layout_width="40dp" android:layout_height="40dp" android:scaleType="centerCrop" android:src="@drawable/chili" android:contentDescription="打开播放器"/>
+    <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="8dp">
+        <TextView android:id="@+id/title" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" android:layout_height="wrap_content" android:layout_width="match_parent" android:singleLine="true" android:ellipsize="end" android:text="ChiliMusic"/>
+        <TextView android:id="@+id/subtitle" android:textColor="#F4C8D6" android:textSize="11sp" android:layout_height="wrap_content" android:layout_width="match_parent" android:singleLine="true" android:ellipsize="end" android:text="轻点连接电脑"/>
+    </LinearLayout>
+    <ImageButton android:id="@+id/previous" android:contentDescription="上一首" android:layout_width="38dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:src="@drawable/previous"/>
+    <ImageButton android:id="@+id/play" android:contentDescription="播放或暂停" android:layout_width="38dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:src="@drawable/play"/>
+    <ImageButton android:id="@+id/next" android:contentDescription="下一首" android:layout_width="38dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:src="@drawable/next"/>
+</LinearLayout>

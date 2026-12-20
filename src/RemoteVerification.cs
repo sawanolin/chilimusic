@@ -43,6 +43,8 @@ internal static class RemoteVerification
             Check(LanNetworks.SameSharedSubnet(shared, IPAddress.Parse("100.64.1.1"), 23) &&
                 !LanNetworks.SameSharedSubnet(shared, IPAddress.Parse("100.64.2.1"), 23) &&
                 !LanNetworks.SameSharedSubnet(shared, IPAddress.Parse("100.64.0.2"), 10), "shared Wi-Fi subnet scope");
+            if (Environment.GetEnvironmentVariable("CHILIMUSIC_QA_EXPECT_RESUME") == "1")
+                Check(app.Remote.ResumeOnLaunch && app.Remote.Devices > 0, "restore remote on player restart");
             app.Remote.Start(47833,true); var origin = "http://127.0.0.1:" + app.Remote.Port;
             if (Environment.GetEnvironmentVariable("CHILIMUSIC_QA_ANDROID") == "1")
             {
@@ -134,8 +136,33 @@ internal static class RemoteVerification
             using (var loggedOut = await Send("/api/logout", new { })) Check(loggedOut.Headers.GetValues("Set-Cookie").Single().Contains("Max-Age=0"), "forget browser cookie");
             using (var afterLogout = await Send("/api/state")) Check(afterLogout.StatusCode == HttpStatusCode.Unauthorized && app.Remote.Devices == 0, "browser logout");
             await PairBrowser();
+            string appToken;
+            using (var paired = await Send("/api/pair", new { code = app.Remote.PairCode }, false))
+            {
+                using var data = JsonDocument.Parse(await paired.Content.ReadAsStringAsync());
+                appToken = data.RootElement.GetProperty("token").GetString()!;
+            }
+            Check(app.Remote.Devices == 2 && app.Remote.ResumeOnLaunch, "remember app and web");
+            Check(!File.ReadAllText(Path.Combine(Store.Root,"remote-pairings.json")).Contains(appToken), "no plaintext device token");
+            app.Remote.Stop();
+            Check(!app.Remote.ResumeOnLaunch && app.Remote.Devices == 2, "manual stop retains both devices");
+            using (var saved = new RemoteControlService(vm))
+                Check(!saved.ResumeOnLaunch && saved.Devices == 2, "manual stop stays off after reload");
+            app.Remote.Start(47833, true);
+            using (var saved = new RemoteControlService(vm))
+                Check(saved.ResumeOnLaunch && saved.Devices == 2, "manual enable resumes on launch");
+            using (var web = await Send("/api/state")) Check(web.IsSuccessStatusCode, "browser after stop/start");
+            token = appToken;
+            using (var native = await Send("/api/state")) Check(native.IsSuccessStatusCode, "app after stop/start");
+            using (var logout = await Send("/api/logout", new { })) Check(logout.IsSuccessStatusCode, "app logout");
+            using (var native = await Send("/api/state")) Check(native.StatusCode == HttpStatusCode.Unauthorized, "app revoked");
+            token = "browser";
+            using (var web = await Send("/api/state")) Check(web.IsSuccessStatusCode && app.Remote.Devices == 1, "app logout preserves web");
             app.Remote.ResetPairing();
             using (var afterReset = await Send("/api/state")) Check(afterReset.StatusCode == HttpStatusCode.Unauthorized, "browser pairing reset");
+            using (var saved = new RemoteControlService(vm))
+                Check(!saved.ResumeOnLaunch && saved.Devices == 0, "reset persists");
+            Record("devicePersistence", "PASS");
             Record("browserPairing", "PASS");
             Record("remoteProtocol", "PASS");
             if (Environment.GetEnvironmentVariable("CHILIMUSIC_QA_PROTOCOL_ONLY") == "1") return;

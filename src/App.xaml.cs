@@ -64,7 +64,8 @@ public partial class App : Application
             if (settings.StartWithWindows && !e.Args.Any(arg => arg.StartsWith("--qa", StringComparison.Ordinal))) Store.SetStartup(true);
             NativeFonts.Initialize(); Theme.Apply(settings.Theme, settings.GradientStrength); Vm = new(settings, password); _mini = new(Vm); new WindowInteropHelper(_mini).EnsureHandle();
             Remote = new(Vm);
-            if (!_remoteQa && !_controlsPreview && e.Args.Contains("--resume-remote"))
+            if (!_remoteQa && !_controlsPreview && !e.Args.Any(arg => arg.StartsWith("--qa", StringComparison.Ordinal)) &&
+                (Remote.ResumeOnLaunch || e.Args.Contains("--resume-remote")))
             {
                 try { Remote.Start(); }
                 catch (System.Net.Sockets.SocketException) { Vm.Status = "手机遥控端口被占用，请重新开启"; }

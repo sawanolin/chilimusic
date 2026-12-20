@@ -17,7 +17,10 @@ internal sealed partial class RemoteControlService : IDisposable
     {
         public bool Browser { get; } = browser;
         public DateTime LastSeen { get; set; } = DateTime.UtcNow;
+        public DateTime RenewAfter { get; set; }
     }
+    private const string PairingFile = "remote-pairings.json";
+    private sealed record Pairings(bool Resume, Dictionary<string, bool> Devices);
     private readonly Dictionary<string, Session> _sessions = [];
     private readonly Dictionary<string, Track> _tracks = [];
     private readonly Dictionary<Track, string> _keys = [];
@@ -33,11 +36,13 @@ internal sealed partial class RemoteControlService : IDisposable
     public bool Running => _server != null;
     public int Port => _server?.Port ?? 47831;
     public string PairCode { get { lock (_auth) return _code; } }
-    public int Devices { get { lock (_auth) { PruneSessions(); return _sessions.Count; } } }
+    public int Devices { get { lock (_auth) return _sessions.Count; } }
+    public bool ResumeOnLaunch { get; private set; }
     private readonly DispatcherTimer _lease = new() { Interval = TimeSpan.FromSeconds(5) };
     public RemoteControlService(PlayerViewModel vm)
     {
         _vm = vm;
+        LoadPairings();
         vm.Queue.CollectionChanged += QueueChanged;
         _lease.Tick += (_, _) =>
         {
@@ -53,27 +58,101 @@ internal sealed partial class RemoteControlService : IDisposable
         _lease.Start();
     }
     private void QueueChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => _revision++;
+    private void LoadPairings()
+    {
+        if (!File.Exists(Path.Combine(Store.Root, PairingFile))) return;
+        try
+        {
+            var encrypted = Store.Read(PairingFile, "");
+            if (string.IsNullOrEmpty(encrypted)) return;
+            var data = JsonSerializer.Deserialize<Pairings>(CredentialService.Unprotect(encrypted));
+            if (data?.Devices is not { Count: > 0 and <= 16 } ||
+                data.Devices.Keys.Any(k => k.Length != 64 || !k.All(Uri.IsHexDigit))) return;
+            foreach (var (token, browser) in data.Devices) _sessions.Add(token, new Session(browser));
+            ResumeOnLaunch = data.Resume;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FormatException or JsonException)
+        {
+            Store.Log("WARNING", "无法恢复手机配对，请重新配对");
+        }
+    }
+    // Call under _auth. Only device credentials survive, never the code, live output or queue state.
+    private bool SavePairings(bool resume)
+    {
+        resume = resume && _sessions.Count > 0;
+        try
+        {
+            var data = new Pairings(resume, _sessions.ToDictionary(s => s.Key, s => s.Value.Browser));
+            Store.Write(PairingFile, _sessions.Count == 0 ? "" : CredentialService.Protect(JsonSerializer.Serialize(data)));
+            ResumeOnLaunch = resume;
+            return true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            Store.Log("WARNING", "无法保存手机配对 " + ex.GetType().Name);
+            return false;
+        }
+    }
+    private void RotateCode()
+    {
+        _attempts = 0;
+        _attemptWindow = DateTime.UtcNow;
+        _code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+    }
     public void Start(int port = 47831,bool loopback=false)
     {
         if (Running) return;
-        var server = new LanHttpServer(RouteAsync); server.Start(port,loopback); ResetPairing(); _server = server;
+        lock (_auth)
+        {
+            var server = new LanHttpServer(RouteAsync);
+            server.Start(port, loopback);
+            _server = server;
+            RotateCode();
+            if (_sessions.Count > 0 && !ResumeOnLaunch && !SavePairings(true))
+                _vm.Status = "已开启手机遥控，但无法保存自动开启状态";
+        }
     }
-    public void Stop() { ((App)Application.Current).RemotePlayback(false); if (!((App)Application.Current).Exiting && _vm.MobileOutput) { _vm.PausePlayback(); _vm.Run(() => _vm.SetMobileOutputAsync(false)); } _mobileOwner = null; _server?.Dispose(); _server = null; lock (_auth) { _sessions.Clear(); _code = ""; } _tracks.Clear(); _keys.Clear(); _albums.Clear(); _contexts.Clear(); _editable.Clear(); }
-    public void ResetPairing()
+    public void Stop() => Stop(rememberDisabled: true);
+    private void Stop(bool rememberDisabled)
     {
+        lock (_auth)
+        {
+            if (_server == null) return;
+            _server.Dispose();
+            _server = null;
+            _code = "";
+            if (rememberDisabled && ResumeOnLaunch && !SavePairings(false))
+                _vm.Status = "手机遥控已关闭，但无法保存关闭状态";
+        }
+        ((App)Application.Current).RemotePlayback(false);
+        if (!((App)Application.Current).Exiting && _vm.MobileOutput)
+        {
+            _vm.PausePlayback();
+            _vm.Run(() => _vm.SetMobileOutputAsync(false));
+        }
+        _mobileOwner = null;
+        _tracks.Clear(); _keys.Clear(); _albums.Clear(); _contexts.Clear(); _editable.Clear();
+    }
+    public bool ResetPairing()
+    {
+        lock (_auth)
+        {
+            var previous = _sessions.ToArray();
+            _sessions.Clear();
+            if (!SavePairings(false))
+            {
+                foreach (var pair in previous) _sessions.Add(pair.Key, pair.Value);
+                return false;
+            }
+            if (Running) RotateCode();
+        }
         ((App)Application.Current).RemotePlayback(false);
         if (_vm.MobileOutput) { _vm.PausePlayback(); _vm.Run(() => _vm.SetMobileOutputAsync(false)); }
         _mobileOwner = null;
         _contexts.Clear(); _editable.Clear();
-        lock (_auth) { _sessions.Clear(); _attempts = 0; _attemptWindow = DateTime.UtcNow; _code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString(); }
+        return true;
     }
     public static IReadOnlyList<string> Addresses() => LanNetworks.Addresses();
-    private void PruneSessions()
-    {
-        var cutoff = DateTime.UtcNow.AddHours(-12);
-        foreach (var token in _sessions.Where(s => !s.Value.Browser && s.Value.LastSeen < cutoff).Select(s => s.Key).ToArray())
-            _sessions.Remove(token);
-    }
     private string WebCookie => $"ChiliWeb{Port}";
     private string BrowserCookie(string token) =>
         $"{WebCookie}={token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age={(token.Length == 0 ? 0 : 31536000)}";
@@ -92,8 +171,7 @@ internal sealed partial class RemoteControlService : IDisposable
         if (token == null) return false;
         lock (_auth)
         {
-            PruneSessions();
-            if (!_sessions.TryGetValue(token, out var session)) return false;
+            if (!Running || !_sessions.TryGetValue(token, out var session)) return false;
             request.Headers["X-Chili-Token"] = token;
             session.LastSeen = DateTime.UtcNow;
             return true;
@@ -127,7 +205,20 @@ internal sealed partial class RemoteControlService : IDisposable
         if (!Authorized(request)) return Error("请先配对", 401);
         try
         {
-            if (path == "/api/state" && request.Method == "GET") return Result(await Ui(() => State(request.Headers["X-Chili-Token"])));
+            if (path == "/api/state" && request.Method == "GET")
+            {
+                string token = request.Headers["X-Chili-Token"];
+                var result = Result(await Ui(() => State(token)));
+                lock (_auth)
+                {
+                    if (_sessions.TryGetValue(token, out var session) && session.Browser && session.RenewAfter <= DateTime.UtcNow)
+                    {
+                        session.RenewAfter = DateTime.UtcNow.AddDays(1);
+                        return result with { Headers = new() { ["Set-Cookie"] = BrowserCookie(token) } };
+                    }
+                }
+                return result;
+            }
             if (path=="/api/pool-art" && request.Method=="GET")
                 return Result(await UiAsync(()=>Desktop is { PoolActive:true } w && int.TryParse(query.GetValueOrDefault("index"),out int index)
                     && int.TryParse(query.GetValueOrDefault("generation"),out int gen) ? w.PoolArtAsync(index,gen,ct) : throw new ArgumentException()));
@@ -152,9 +243,18 @@ internal sealed partial class RemoteControlService : IDisposable
             if (path == "/api/logout" && request.Method == "POST")
             {
                 string token = request.Headers["X-Chili-Token"];
-                await UiAsync(async () => { if (_mobileOwner == token) { _vm.PausePlayback(); await _vm.SetMobileOutputAsync(false); _mobileOwner = null; } return true; });
                 bool browser;
-                lock (_auth) browser = _sessions.Remove(token, out var session) && session.Browser;
+                lock (_auth)
+                {
+                    if (!_sessions.Remove(token, out var session)) return Error("设备已解除配对", 401);
+                    if (!SavePairings(Running))
+                    {
+                        _sessions[token] = session;
+                        return Error("无法保存解绑状态，请在电脑端重新配对", 500);
+                    }
+                    browser = session.Browser;
+                }
+                await UiAsync(async () => { if (_mobileOwner == token) { _vm.PausePlayback(); await _vm.SetMobileOutputAsync(false); _mobileOwner = null; } return true; });
                 if (Devices==0) await Ui(()=>{ ((App)Application.Current).RemotePlayback(false); return true; });
                 var result = Result(new { ok = true });
                 return browser ? result with { Headers = new() { ["Set-Cookie"] = BrowserCookie("") } } : result;
@@ -184,10 +284,15 @@ internal sealed partial class RemoteControlService : IDisposable
             {
                 using var document = JsonDocument.Parse(request.Body); string code = document.RootElement.GetProperty("code").GetString() ?? "";
                 if (code.Length != 6 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(code), Encoding.UTF8.GetBytes(_code))) { _attempts++; return Error("配对码不正确", 401); }
-                PruneSessions(); if (_sessions.Count >= 16) return Error("已连接设备较多，请在电脑端重新配对", 429);
+                if (_sessions.Count >= 16) return Error("已配对设备较多，请在电脑端重新配对", 429);
                 bool browser = document.RootElement.TryGetProperty("browser", out var flag) && flag.ValueKind == JsonValueKind.True;
                 string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
                 _sessions[token] = new Session(browser);
+                if (!SavePairings(true))
+                {
+                    _sessions.Remove(token);
+                    return Error("电脑无法保存配对，请检查资料目录", 500);
+                }
                 if (browser)
                     return Result(new { token = "browser" }) with { Headers = new() { ["Set-Cookie"] = BrowserCookie(token) } };
                 var response = Result(new { token }); return response with { Headers = new() { ["Set-Cookie"] = $"ChiliRemote={token}; Path=/api/audio; HttpOnly; SameSite=Strict" } };
@@ -357,6 +462,6 @@ internal sealed partial class RemoteControlService : IDisposable
             default: throw new ArgumentException();
         }
     }
-    public void Dispose() { _lease.Stop(); Stop(); _vm.Queue.CollectionChanged -= QueueChanged; }
+    public void Dispose() { _lease.Stop(); Stop(rememberDisabled: false); _vm.Queue.CollectionChanged -= QueueChanged; }
     private sealed class RemoteConflictException : Exception { }
 }

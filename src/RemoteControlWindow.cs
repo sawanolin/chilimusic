@@ -25,16 +25,26 @@ internal sealed class RemoteControlWindow : DialogShell
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var panel = new StackPanel(); Body.Children.Add(scroll); scroll.Content = panel;
         _status.FontWeight = FontWeights.SemiBold;
-        _toggle = UiFactory.Button("开启手机遥控", Toggle, true); _reset = UiFactory.Button("重新配对", () => { _remote.ResetPairing(); Refresh(); }); _copy = UiFactory.Button("复制地址", () => { if (_address.Text.StartsWith("http://")) System.Windows.Clipboard.SetText(_address.Text); });
-        panel.Children.Add(UiFactory.Card("局域网连接", _status, UiFactory.Text("手机与电脑连接同一 Wi-Fi 或局域网。", 11), UiFactory.Buttons(_toggle, _reset)));
+        _toggle = UiFactory.Button("开启手机遥控", Toggle, true);
+        _reset = UiFactory.Button("重新配对", ResetPairing);
+        _copy = UiFactory.Button("复制地址", () => { if (_address.Text.StartsWith("http://")) System.Windows.Clipboard.SetText(_address.Text); });
+        panel.Children.Add(UiFactory.Card("局域网连接", _status, UiFactory.Text("网页和 App 配对后，播放器重启会自动恢复遥控。手动关闭遥控会保留配对。", 11), UiFactory.Buttons(_toggle, _reset)));
         _network.ItemsSource = RemoteControlService.Addresses(); _network.SelectedIndex = 0; _network.SelectionChanged += (_, _) => UpdateAddress();
         var qrBox = new Border { Background = Brushes.White, CornerRadius = UiCorners.Standard, Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Center, Child = _qr, Margin = new Thickness(0, 12, 0, 12) };
         _code.HorizontalAlignment = HorizontalAlignment.Center; _code.FontWeight = FontWeights.SemiBold;
         _address.TextWrapping = TextWrapping.Wrap; _address.HorizontalAlignment = HorizontalAlignment.Center;
-        panel.Children.Add(UiFactory.Card("扫码连接", _network, qrBox, _address, UiFactory.Text("在手机网页输入下方配对码", 11), _code, UiFactory.Buttons(_copy)));
+        panel.Children.Add(UiFactory.Card("扫码连接", _network, qrBox, _address, UiFactory.Text("首次连接时，在手机网页或 App 输入下方配对码", 11), _code, UiFactory.Buttons(_copy)));
         var firewall = UiFactory.Button("允许局域网连接", AllowFirewall);
         panel.Children.Add(UiFactory.Card("连接帮助", UiFactory.Text("网页打不开时，确认手机未使用访客网络。连接规则仅限此播放器和本地子网。", 11), _publicNetwork, firewall, _hint));
         _refresh.Tick += (_, _) => Refresh(); Loaded += (_, _) => { Refresh(); _refresh.Start(); }; Closed += (_, _) => _refresh.Stop();
+    }
+    private void ResetPairing()
+    {
+        if (_remote.Devices > 0 && System.Windows.MessageBox.Show(this,
+            "解除所有网页和 App 的配对？下次连接时，每台设备都需要重新输入配对码。",
+            "重新配对", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        _hint.Text = _remote.ResetPairing() ? "" : "无法保存解绑状态，请检查资料目录后重试。";
+        Refresh();
     }
     private void Toggle()
     {
@@ -53,8 +63,10 @@ internal sealed class RemoteControlWindow : DialogShell
             if (manual && selected != null && addresses.Contains(selected)) _network.SelectedItem = selected;
             else _network.SelectedIndex = 0;
         }
-        _toggle.Content = _remote.Running ? "关闭手机遥控" : "开启手机遥控"; _reset.IsEnabled = _copy.IsEnabled = _remote.Running;
-        _status.Text = _remote.Running ? $"已开启 · {_remote.Devices} 台设备已配对" : "未开启";
+        _toggle.Content = _remote.Running ? "关闭手机遥控" : "开启手机遥控";
+        _reset.IsEnabled = _remote.Running || _remote.Devices > 0;
+        _copy.IsEnabled = _remote.Running;
+        _status.Text = (_remote.Running ? "已开启" : "未开启") + $" · 已保存 {_remote.Devices} 个配对";
         _code.Text = _remote.Running ? string.Join(" ", _remote.PairCode.ToCharArray()) : "— — — — — —";
         UpdateAddress();
     }

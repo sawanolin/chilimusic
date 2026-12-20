@@ -7,12 +7,7 @@ internal sealed partial class RemoteControlService
     private string? _mobileOwner;
     private async Task<LanResponse> AudioAsync(LanRequest request, Dictionary<string, string> query, CancellationToken ct)
     {
-        if (!request.Headers.ContainsKey("X-Chili-Token") && request.Headers.TryGetValue("Cookie", out var cookie))
-        {
-            var part = cookie.Split(';').Select(p => p.Trim()).FirstOrDefault(p => p.StartsWith("ChiliRemote="));
-            if (part != null) request.Headers["X-Chili-Token"] = part[12..];
-        }
-        if (!Authorized(request)) return Error("请先配对", 401);
+        if (!Authorized(request, audio: true)) return Error("请先配对", 401);
         var track = await Ui(() => _tracks.GetValueOrDefault(query.GetValueOrDefault("key", "")));
         if (track == null) return Error("歌曲不存在，请刷新曲库", 404);
         string? range = request.Headers.GetValueOrDefault("Range");

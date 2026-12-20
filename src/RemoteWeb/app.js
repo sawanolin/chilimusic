@@ -2,7 +2,18 @@
 const $ = (id) => document.getElementById(id);
 let gestureRevision = 0;
 const android = window.ChiliAndroid;
-let token = android ? (android.connected() ? "app" : "") : sessionStorage.getItem("chili-token") || "",
+// The actual browser credential stays in an HttpOnly cookie.
+const pairedKey = "chili-web-paired";
+function remembered() {
+  try { return localStorage.getItem(pairedKey) === "1"; } catch { return false; }
+}
+function remember(paired) {
+  try {
+    if (paired) localStorage.setItem(pairedKey, "1");
+    else localStorage.removeItem(pairedKey);
+  } catch {}
+}
+let token = android ? (android.connected() ? "app" : "") : remembered() ? "browser" : "",
   state = null,
   page = "player",
   busy = false,
@@ -119,11 +130,13 @@ function nativeRequest(path, body) {
 }
 async function api(path, body, signal) {
   if (android) return nativeRequest(path, body);
+  const sentToken = token;
   const headers = {};
   if (token) headers["X-Chili-Token"] = token;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
+    keepalive: path === "/api/logout",
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: signal || AbortSignal.timeout?.(path.startsWith("/api/library") || path.startsWith("/api/album") ? 45000 : 12000),
@@ -134,8 +147,9 @@ async function api(path, body, signal) {
   } catch {
     throw new Error("连接未完成，请重试");
   }
+  if (sentToken !== token && path !== "/api/pair" && path !== "/api/logout") throw new Error("连接已变更");
   if (!response.ok) {
-    if (response.status === 401 && path !== "/api/pair") unpair();
+    if (response.status === 401 && sentToken && path !== "/api/pair") unpair();
     throw new Error(data.error || "操作未完成");
   }
   return data;
@@ -145,8 +159,9 @@ function unpair() {
   clearTimeout(progressTimer);
   progressTimer = 0;
   token = "";
-  sessionStorage.removeItem("chili-token");
+  if (!android) remember(false);
   stopAudio();
+  $("reconnect").hidden = true;
   $("pair").hidden = false;
   $("app").hidden = true;
   $("logout").hidden = true;
@@ -189,10 +204,11 @@ async function poll() {
     polling = false;
   }
 }
-const phoneGain = JSON.parse(localStorage.getItem("chili-phone-volume") || '{"volume":80,"mute":false}');
+const phoneGain = { volume:80, mute:false };
+try { Object.assign(phoneGain, JSON.parse(localStorage.getItem("chili-phone-volume"))); } catch {}
 function changeGain(volume, mute) {
   Object.assign(phoneGain,{volume, mute});
-  localStorage.setItem("chili-phone-volume", JSON.stringify(phoneGain));
+  try { localStorage.setItem("chili-phone-volume", JSON.stringify(phoneGain)); } catch {}
   if (android) android.gain(volume, mute);
   else { audio.volume = volume/100; audio.muted = mute; }
 }
@@ -827,11 +843,12 @@ $("pair-form").addEventListener("submit", async (event) => {
   $("pair-button").disabled = true;
   $("pair-error").textContent = "";
   try {
-    const data = await api("/api/pair", { code: $("code").value.trim(), ...(android ? {host:$("desktop-host").value.trim()} : {}) });
+    const data = await api("/api/pair", { code: $("code").value.trim(), ...(android ? {host:$("desktop-host").value.trim()} : {browser:true}) });
     token = data.token;
     $("code").value = "";
-    if (!android) sessionStorage.setItem("chili-token", token);
+    if (!android) remember(true);
     await poll();
+    if (!android && !token) $("pair-error").textContent = "请允许此网页使用 Cookie 后再配对";
   } catch (error) {
     $("pair-error").textContent = error.message;
   } finally {
@@ -840,10 +857,24 @@ $("pair-form").addEventListener("submit", async (event) => {
 });
 $("logout").addEventListener("click", async () => {
   if (!confirm("断开与电脑的连接？下次需要重新配对。")) return;
+  $("pair-button").disabled = true;
   try {
-    await api("/api/logout", {});
-  } catch {}
-  unpair();
+    const logout = api("/api/logout", {});
+    if (!android) unpair();
+    await logout;
+  } catch {} finally {
+    if (android) unpair();
+    $("pair-button").disabled = false;
+  }
+});
+if (!android) window.addEventListener("storage", event => {
+  if (event.key !== pairedKey && event.key !== null) return;
+  if (!remembered()) {
+    if (token) unpair();
+  } else if (!token) {
+    token = "browser";
+    poll();
+  }
 });
 document
   .querySelectorAll("[data-tab]")
@@ -1009,6 +1040,11 @@ api("/api/info")
     $("theme-name").textContent = data.theme;
   })
   .catch(() => {});
+if (!android && token) {
+  $("pair").hidden = true;
+  $("connection").textContent = "正在恢复连接…";
+  $("logout").hidden = false;
+}
 if (token) poll();
 
 let lyricsOpen = false,

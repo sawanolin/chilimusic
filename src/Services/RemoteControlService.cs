@@ -13,7 +13,12 @@ internal sealed partial class RemoteControlService : IDisposable
     private readonly PlayerViewModel _vm;
     private readonly Dispatcher _ui = Application.Current.Dispatcher;
     private LanHttpServer? _server;
-    private readonly Dictionary<string, DateTime> _sessions = [];
+    private sealed class Session(bool browser)
+    {
+        public bool Browser { get; } = browser;
+        public DateTime LastSeen { get; set; } = DateTime.UtcNow;
+    }
+    private readonly Dictionary<string, Session> _sessions = [];
     private readonly Dictionary<string, Track> _tracks = [];
     private readonly Dictionary<Track, string> _keys = [];
     private readonly Dictionary<string, LibraryItem> _albums = [];
@@ -30,7 +35,23 @@ internal sealed partial class RemoteControlService : IDisposable
     public string PairCode { get { lock (_auth) return _code; } }
     public int Devices { get { lock (_auth) { PruneSessions(); return _sessions.Count; } } }
     private readonly DispatcherTimer _lease = new() { Interval = TimeSpan.FromSeconds(5) };
-    public RemoteControlService(PlayerViewModel vm) { _vm = vm; vm.Queue.CollectionChanged += QueueChanged; _lease.Tick += (_, _) => { if (!_vm.MobileOutput || !_vm.MobilePlaying || _mobileOwner == null) return; lock (_auth) { if (!_sessions.TryGetValue(_mobileOwner, out var last) || DateTime.UtcNow - last > TimeSpan.FromSeconds(20)) { _vm.PausePlayback(); _vm.Status = "手机连接中断，已保留播放进度；重连后点击播放"; } } }; _lease.Start(); }
+    public RemoteControlService(PlayerViewModel vm)
+    {
+        _vm = vm;
+        vm.Queue.CollectionChanged += QueueChanged;
+        _lease.Tick += (_, _) =>
+        {
+            if (!_vm.MobileOutput || !_vm.MobilePlaying || _mobileOwner == null) return;
+            lock (_auth)
+            {
+                if (_sessions.TryGetValue(_mobileOwner, out var session) &&
+                    DateTime.UtcNow - session.LastSeen <= TimeSpan.FromSeconds(20)) return;
+            }
+            _vm.PausePlayback();
+            _vm.Status = "手机连接中断，已保留播放进度；重连后点击播放";
+        };
+        _lease.Start();
+    }
     private void QueueChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => _revision++;
     public void Start(int port = 47831,bool loopback=false)
     {
@@ -47,13 +68,35 @@ internal sealed partial class RemoteControlService : IDisposable
         lock (_auth) { _sessions.Clear(); _attempts = 0; _attemptWindow = DateTime.UtcNow; _code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString(); }
     }
     public static IReadOnlyList<string> Addresses() => LanNetworks.Addresses();
-    private void PruneSessions() { foreach (var token in _sessions.Where(s => DateTime.UtcNow - s.Value > TimeSpan.FromHours(12)).Select(s => s.Key).ToArray()) _sessions.Remove(token); }
-    private bool Authorized(LanRequest request)
+    private void PruneSessions()
     {
+        var cutoff = DateTime.UtcNow.AddHours(-12);
+        foreach (var token in _sessions.Where(s => !s.Value.Browser && s.Value.LastSeen < cutoff).Select(s => s.Key).ToArray())
+            _sessions.Remove(token);
+    }
+    private string WebCookie => $"ChiliWeb{Port}";
+    private string BrowserCookie(string token) =>
+        $"{WebCookie}={token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age={(token.Length == 0 ? 0 : 31536000)}";
+    private static string? ReadCookie(LanRequest request, string name)
+    {
+        var prefix = name + "=";
+        return request.Headers.GetValueOrDefault("Cookie")?.Split(';').Select(p => p.Trim())
+            .FirstOrDefault(p => p.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
+    }
+    private bool Authorized(LanRequest request, bool audio = false)
+    {
+        // Only the media element can omit the explicit same-origin request header.
+        string? token = request.Headers.GetValueOrDefault("X-Chili-Token");
+        if (token == "browser") token = ReadCookie(request, WebCookie);
+        else if (audio && token == null) token = ReadCookie(request, WebCookie) ?? ReadCookie(request, "ChiliRemote");
+        if (token == null) return false;
         lock (_auth)
         {
-            PruneSessions(); if (!request.Headers.TryGetValue("X-Chili-Token", out var token) || !_sessions.ContainsKey(token)) return false;
-            _sessions[token] = DateTime.UtcNow; return true;
+            PruneSessions();
+            if (!_sessions.TryGetValue(token, out var session)) return false;
+            request.Headers["X-Chili-Token"] = token;
+            session.LastSeen = DateTime.UtcNow;
+            return true;
         }
     }
     private static LanResponse Result(object value, int status = 200) => new(status, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(value, Json));
@@ -110,9 +153,11 @@ internal sealed partial class RemoteControlService : IDisposable
             {
                 string token = request.Headers["X-Chili-Token"];
                 await UiAsync(async () => { if (_mobileOwner == token) { _vm.PausePlayback(); await _vm.SetMobileOutputAsync(false); _mobileOwner = null; } return true; });
-                lock (_auth) _sessions.Remove(token);
+                bool browser;
+                lock (_auth) browser = _sessions.Remove(token, out var session) && session.Browser;
                 if (Devices==0) await Ui(()=>{ ((App)Application.Current).RemotePlayback(false); return true; });
-                return Result(new { ok = true });
+                var result = Result(new { ok = true });
+                return browser ? result with { Headers = new() { ["Set-Cookie"] = BrowserCookie("") } } : result;
             }
             if (path == "/api/command" && request.Method == "POST")
             {
@@ -140,7 +185,11 @@ internal sealed partial class RemoteControlService : IDisposable
                 using var document = JsonDocument.Parse(request.Body); string code = document.RootElement.GetProperty("code").GetString() ?? "";
                 if (code.Length != 6 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(code), Encoding.UTF8.GetBytes(_code))) { _attempts++; return Error("配对码不正确", 401); }
                 PruneSessions(); if (_sessions.Count >= 16) return Error("已连接设备较多，请在电脑端重新配对", 429);
-                string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)); _sessions[token] = DateTime.UtcNow;
+                bool browser = document.RootElement.TryGetProperty("browser", out var flag) && flag.ValueKind == JsonValueKind.True;
+                string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                _sessions[token] = new Session(browser);
+                if (browser)
+                    return Result(new { token = "browser" }) with { Headers = new() { ["Set-Cookie"] = BrowserCookie(token) } };
                 var response = Result(new { token }); return response with { Headers = new() { ["Set-Cookie"] = $"ChiliRemote={token}; Path=/api/audio; HttpOnly; SameSite=Strict" } };
             }
             catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { _attempts++; return Error("请输入六位配对码", 400); }

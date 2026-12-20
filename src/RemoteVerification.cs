@@ -120,6 +120,23 @@ internal static class RemoteVerification
             }
             for (int attempt = 0; attempt < 6; attempt++) using (var bad = await Send("/api/pair", new { code = "000000" }, false)) { if (attempt == 5) Check(bad.StatusCode == (HttpStatusCode)429, "pairing attempt limit"); }
             app.Remote.ResetPairing(); using (var revoked = await Send("/api/state")) Check(revoked.StatusCode == HttpStatusCode.Unauthorized, "revoke devices");
+            async Task PairBrowser()
+            {
+                using var paired = await Send("/api/pair", new { code = app.Remote.PairCode, browser = true }, false);
+                using var json = JsonDocument.Parse(await paired.Content.ReadAsStringAsync());
+                token = json.RootElement.GetProperty("token").GetString()!;
+                string header = paired.Headers.GetValues("Set-Cookie").Single();
+                Check(token == "browser" && header.Contains("HttpOnly; SameSite=Strict; Max-Age=31536000"), "remembered browser");
+            }
+            await PairBrowser();
+            using (var bare = await Send("/api/state", auth:false)) Check(bare.StatusCode == HttpStatusCode.Unauthorized, "cookie alone cannot control");
+            using (var restored = await Send("/api/state")) Check(restored.IsSuccessStatusCode && app.Remote.Devices == 1, "restore browser");
+            using (var loggedOut = await Send("/api/logout", new { })) Check(loggedOut.Headers.GetValues("Set-Cookie").Single().Contains("Max-Age=0"), "forget browser cookie");
+            using (var afterLogout = await Send("/api/state")) Check(afterLogout.StatusCode == HttpStatusCode.Unauthorized && app.Remote.Devices == 0, "browser logout");
+            await PairBrowser();
+            app.Remote.ResetPairing();
+            using (var afterReset = await Send("/api/state")) Check(afterReset.StatusCode == HttpStatusCode.Unauthorized, "browser pairing reset");
+            Record("browserPairing", "PASS");
             Record("remoteProtocol", "PASS");
             if (Environment.GetEnvironmentVariable("CHILIMUSIC_QA_PROTOCOL_ONLY") == "1") return;
             if (vm.Api.Configured)

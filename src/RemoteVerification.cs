@@ -23,6 +23,10 @@ internal static class RemoteVerification
             await vm.LocalLibrary.InitializeAsync(); await vm.LocalLibrary.ImportAsync([wave]);
             var local = vm.LocalLibrary.Snapshot.First(t => t.LocalPath == wave); local.Title = "夜晚散步 · 一个很长的中文歌名与英文 Mixed Title"; local.Artist = "chilimusic"; local.Album = "本地音乐";
             vm.ReplaceQueue([local, new Track { Id = "qa2", Title = "第二首 <script>alert(1)</script>", Artist = "中文歌手与英文 Artist", Album = "手机播放验证", LocalPath = wave, Suffix = "wav", Duration = 40 }]); await vm.PlayAsync(0); await Task.Delay(1200); vm.PausePlayback();
+            var shared = IPAddress.Parse("100.64.0.10");
+            Check(LanNetworks.SameSharedSubnet(shared, IPAddress.Parse("100.64.1.1"), 23) &&
+                !LanNetworks.SameSharedSubnet(shared, IPAddress.Parse("100.64.2.1"), 23) &&
+                !LanNetworks.SameSharedSubnet(shared, IPAddress.Parse("100.64.0.2"), 10), "shared Wi-Fi subnet scope");
             app.Remote.Start(47833,true); var origin = "http://127.0.0.1:" + app.Remote.Port;
             var cookie = new CookieContainer(); using var http = new HttpClient(new HttpClientHandler { UseProxy = false, CookieContainer = cookie }) { BaseAddress = new Uri(origin), Timeout = TimeSpan.FromSeconds(20) };
             string token = "";
@@ -51,6 +55,31 @@ internal static class RemoteVerification
             int revision = snapshot.GetProperty("revision").GetInt32(); await Command(new { action = "queue-move", revision, index = 0, to = 1 });
             using (var stale = await Send("/api/command", new { action = "queue-remove", revision, index = 0 })) Check(stale.StatusCode == HttpStatusCode.Conflict, "stale queue guard");
             using (var localResults = await Send("/api/library?source=local&query=%E5%A4%9C%E6%99%9A")) Check(localResults.IsSuccessStatusCode && !(await localResults.Content.ReadAsStringAsync()).Contains(wave), "local library privacy");
+            await Command(new { action = "favorite-track", key, value = true });
+            await Command(new { action = "favorite-track", key, value = true });
+            Check(local.Starred != null, "idempotent favorite");
+            await Command(new { action = "favorite-track", key, value = false });
+            Check(local.Starred == null, "remove favorite");
+            using (var invalid = await Send("/api/command", new { action = "playlist-add", key, playlist = "unknown" }))
+                Check(invalid.StatusCode == HttpStatusCode.BadRequest, "invalid playlist blocked");
+            if (Environment.GetEnvironmentVariable("CHILIMUSIC_QA_PUBLIC_CATALOG") == "1" && !vm.Api.Netease.LoggedIn)
+            {
+                async Task<JsonElement> ReadPage(string path)
+                {
+                    using var resp = await Send(path);
+                    Check(resp.IsSuccessStatusCode, "catalog " + resp.StatusCode);
+                    using var page = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                    return page.RootElement.Clone();
+                }
+                var search = await ReadPage("/api/library?source=netease&query=Altair&kind=song");
+                Check(search.GetProperty("tracks").GetArrayLength() > 0, "public song search");
+                var picks = (await ReadPage("/api/library?source=netease&view=picks")).GetProperty("albums");
+                var detail = await ReadPage("/api/album?key=" + picks[0].GetProperty("key").GetString());
+                Check(detail.GetProperty("tracks").GetArrayLength() > 0, "playlist detail");
+                Record("publicCatalog", new { Search = search.GetProperty("tracks").GetArrayLength(),
+                    Covers = search.GetProperty("tracks").EnumerateArray().Count(t => t.GetProperty("cover").GetBoolean()),
+                    Picks = picks.GetArrayLength(), Songs = detail.GetProperty("total").GetInt32() });
+            }
             await Command(new { action = "output-phone" }); await Command(new { action = "play" }); vm.SetSleep(0, true);
             snapshot = await Command(new { action = "phone-ended", key }); Check(!vm.MobilePlaying, "phone sleep after current");
             await Command(new { action = "play" }); int beforeNext = vm.Index;
@@ -65,6 +94,7 @@ internal static class RemoteVerification
             for (int attempt = 0; attempt < 6; attempt++) using (var bad = await Send("/api/pair", new { code = "000000" }, false)) { if (attempt == 5) Check(bad.StatusCode == (HttpStatusCode)429, "pairing attempt limit"); }
             app.Remote.ResetPairing(); using (var revoked = await Send("/api/state")) Check(revoked.StatusCode == HttpStatusCode.Unauthorized, "revoke devices");
             Record("remoteProtocol", "PASS");
+            if (Environment.GetEnvironmentVariable("CHILIMUSIC_QA_PROTOCOL_ONLY") == "1") return;
             if (vm.Api.Configured)
             {
                 var songs = await vm.Api.RandomAsync(); var serverTrack = songs.FirstOrDefault(t => t.Suffix == "flac") ?? songs.FirstOrDefault();

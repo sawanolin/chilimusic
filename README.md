@@ -1,13 +1,13 @@
 <div align="center">
-  <img src="https://raw.githubusercontent.com/sawanolin/chilimusic/v1.4.4/src/Resources/chilimusic.png" alt="" width="92">
+  <img src="https://raw.githubusercontent.com/sawanolin/chilimusic/v1.4.5/src/Resources/chilimusic.png" alt="" width="92">
   <h1>chilimusic</h1>
   <p><strong>把喜欢的音乐，铺成一桌唱片。</strong></p>
   <p>一款 Windows 桌面播放器，连接本地音乐、Navidrome 私人曲库和网易云音乐。</p>
   <p>
-    <a href="https://github.com/sawanolin/chilimusic/releases/download/v1.4.4/chilimusic-1.4.4-setup-x64.exe"><img alt="下载 Windows x64 安装包" src="https://img.shields.io/badge/Windows_x64-%E4%B8%8B%E8%BD%BD_1.4.4-237A86?style=for-the-badge&amp;labelColor=172A40"></a>
+    <a href="https://github.com/sawanolin/chilimusic/releases/download/v1.4.5/chilimusic-1.4.5-setup-x64.exe"><img alt="下载 Windows x64 安装包" src="https://img.shields.io/badge/Windows_x64-%E4%B8%8B%E8%BD%BD_1.4.5-237A86?style=for-the-badge&amp;labelColor=172A40"></a>
   </p>
   <p>
-    <a href="https://github.com/sawanolin/chilimusic/releases/tag/v1.4.4">版本说明</a>　·　
+    <a href="https://github.com/sawanolin/chilimusic/releases/tag/v1.4.5">版本说明</a>　·　
     <a href="新版说明.md">使用指南</a>　·　
     <a href="#安装与更新">安装与更新</a>　·　
     <a href="https://github.com/sawanolin/chilimusic/issues">反馈问题</a>
@@ -37,7 +37,7 @@
 
 ![夏日入侵企画的歌手页，右侧为当前的播放队列](docs/images/main-product.webp)
 
-双击歌曲开始播放，右键安排下一首。翻看其他专辑时，当前队列和进度会保留。网易云音乐的完整播放、音质和下载范围取决于曲目版权与账号权益。
+简洁和详细列表都在序号旁显示专辑封面。双击歌曲开始播放，右键安排下一首。翻看其他专辑时，当前队列和进度会保留。网易云音乐的完整播放、音质和下载范围取决于曲目版权与账号权益。
 
 ## 看歌词，或让封面铺满屏幕
 
@@ -62,11 +62,15 @@
   <img width="24%" src="docs/images/phone-player.webp" alt="房东的猫与陈婧霏《New Boy》的手机播放页">
 </p>
 
+在 **曲库 → 网易云音乐** 里搜索单曲、歌手、专辑和歌单，也可以从我喜欢、每日推荐和排行榜选歌。点爱心收藏，点「…」加入自己的歌单。逛曲库时，可在底部迷你播放栏暂停、切歌。
+
 手指滑过专辑墙，电脑上的封面跟着滚动。进入唱片池，还能同步拖动、双指缩放和唱片浮沉。默认由电脑发声，也能切到手机继续听，电脑需保持运行。
 
 **电脑前 · 沙发 · 耳机**　轻点播放栏里的听音位置，切换音箱低频校正或耳机均衡曲线。还可以按位置记住输出设备和播放界面。[了解测量与调音](新版说明.md#听音空间)
 
 ## 工作时，留一行就够了
+
+桌面歌词上方有一个「拖动歌词」手柄，按住就能挪动位置。鼠标移入时可调字号和显示范围，锁定后只留下歌词。
 
 <p align="center">
   <img src="docs/images/taskbar-playing.png" alt="任务栏控件，正在播放 New Boy" width="340">
@@ -84,7 +88,7 @@
 
 ## 安装与更新
 
-1. 下载 [chilimusic 1.4.4 安装包](https://github.com/sawanolin/chilimusic/releases/download/v1.4.4/chilimusic-1.4.4-setup-x64.exe)（[SHA256 校验值](https://github.com/sawanolin/chilimusic/releases/download/v1.4.4/SHA256SUMS.txt)）。支持 Windows 10 2004 及以上版本和 Windows 11，均为 x64。
+1. 下载 [chilimusic 1.4.5 安装包](https://github.com/sawanolin/chilimusic/releases/download/v1.4.5/chilimusic-1.4.5-setup-x64.exe)（[SHA256 校验值](https://github.com/sawanolin/chilimusic/releases/download/v1.4.5/SHA256SUMS.txt)）。支持 Windows 10 2004 及以上版本和 Windows 11，均为 x64。
 2. 运行安装程序。如果提示缺少运行时，请安装 [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。电脑端唱片池还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 3. 从旧版更新时直接覆盖安装，保留曲库、账号设置和队列。第一次使用可以按 <kbd>Ctrl</kbd> + <kbd>O</kbd> 打开音乐文件。
 

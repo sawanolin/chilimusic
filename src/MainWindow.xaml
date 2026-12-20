@@ -56,11 +56,14 @@
    </Style.Triggers>
   </Style>
   <DataTemplate x:Key="CloudSong">
-   <Grid MinHeight="32">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="1.45*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="48"/></Grid.ColumnDefinitions>
+   <Grid MinHeight="38">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="46"/><ColumnDefinition Width="1.55*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="48"/></Grid.ColumnDefinitions>
     <TextBlock x:Name="Number" Text="{Binding Path=(local:RowNumbering.Index),RelativeSource={RelativeSource AncestorType=ListBoxItem},Converter={StaticResource RowNumber}}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" FontSize="11"/>
-    <TextBlock x:Name="SongName" Grid.Column="1" Text="{Binding Title}" FontWeight="Medium" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,14,0" ToolTip="{Binding Title}"/>
-    <TextBlock Grid.Column="2" Style="{StaticResource MusicLink}" Tag="artist" Text="{Binding Artist}" ToolTip="{Binding Artist}" Margin="0,0,14,0" MouseLeftButtonUp="MusicLinkClick"/>
+    <local:TrackArtwork Grid.Column="1" Style="{StaticResource SongArt}" />
+    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,14,0">
+     <TextBlock x:Name="SongName" Text="{Binding Title}" FontWeight="Medium" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+     <TextBlock Style="{StaticResource MusicLink}" Tag="artist" Text="{Binding Artist}" ToolTip="{Binding Artist}" FontSize="11" Margin="0,3,0,0" MouseLeftButtonUp="MusicLinkClick"/>
+    </StackPanel>
     <TextBlock Grid.Column="3" Style="{StaticResource MusicLink}" Tag="album" Text="{Binding Album}" ToolTip="{Binding Album}" Margin="0,0,8,0" MouseLeftButtonUp="MusicLinkClick"/>
     <StackPanel Grid.Column="4" Orientation="Horizontal">
      <Button Style="{StaticResource IconButton}" FontFamily="Segoe UI Symbol" Width="27" Height="28" FontSize="16" Content="{Binding Heart}" Click="FavoriteSongClick" ToolTip="{Binding FavoriteAction}"/>
@@ -74,16 +77,17 @@
   </DataTemplate>
   <DataTemplate x:Key="AlbumSong">
    <Grid MinHeight="24">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="54"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="54"/></Grid.ColumnDefinitions>
     <TextBlock x:Name="RowNumber" Text="{Binding Path=(local:RowNumbering.Index),RelativeSource={RelativeSource AncestorType=ListBoxItem},Converter={StaticResource RowNumber}}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" TextAlignment="Center"/>
     <Path x:Name="PlayingMark" Visibility="Collapsed" Width="16" Height="16" Data="M2,6 L2,10 M6,2 L6,14 M10,4 L10,12 M14,6 L14,10" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" ToolTip="当前歌曲"/>
-    <StackPanel Grid.Column="1" Margin="6,0,10,0" VerticalAlignment="Center">
+    <local:TrackArtwork Grid.Column="1" Style="{StaticResource SongArt}"/>
+    <StackPanel Grid.Column="2" Margin="0,0,10,0" VerticalAlignment="Center">
      <TextBlock x:Name="TrackTitle" Text="{Binding Title}" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
      <TextBlock Text="{Binding Artist}" Tag="artist" Style="{StaticResource MusicLink}" MouseLeftButtonUp="MusicLinkClick" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,3,0,0">
       <TextBlock.Visibility><MultiBinding Converter="{StaticResource GuestArtist}"><Binding Path="Artist"/><Binding Path="DataContext.AlbumLeadArtist" RelativeSource="{RelativeSource AncestorType=ListBox}"/></MultiBinding></TextBlock.Visibility>
      </TextBlock>
     </StackPanel>
-    <TextBlock Grid.Column="2" Text="{Binding DurationText}" Foreground="{DynamicResource MutedBrush}" TextAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+    <TextBlock Grid.Column="3" Text="{Binding DurationText}" Foreground="{DynamicResource MutedBrush}" TextAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
    </Grid>
    <DataTemplate.Triggers><DataTrigger Value="True"><DataTrigger.Binding><MultiBinding Converter="{StaticResource CurrentTrack}"><Binding/><Binding Path="DataContext.Current" RelativeSource="{RelativeSource AncestorType=ListBox}"/></MultiBinding></DataTrigger.Binding>
     <Setter TargetName="RowNumber" Property="Visibility" Value="Collapsed"/><Setter TargetName="PlayingMark" Property="Visibility" Value="Visible"/><Setter TargetName="TrackTitle" Property="TextBlock.FontWeight" Value="SemiBold"/><Setter TargetName="TrackTitle" Property="TextBlock.Foreground" Value="{DynamicResource AccentBrush}"/>

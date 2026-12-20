@@ -64,6 +64,11 @@ public partial class App : Application
             if (settings.StartWithWindows && !e.Args.Any(arg => arg.StartsWith("--qa", StringComparison.Ordinal))) Store.SetStartup(true);
             NativeFonts.Initialize(); Theme.Apply(settings.Theme, settings.GradientStrength); Vm = new(settings, password); _mini = new(Vm); new WindowInteropHelper(_mini).EnsureHandle();
             Remote = new(Vm);
+            if (!_remoteQa && !_controlsPreview && e.Args.Contains("--resume-remote"))
+            {
+                try { Remote.Start(); }
+                catch (System.Net.Sockets.SocketException) { Vm.Status = "手机遥控端口被占用，请重新开启"; }
+            }
             // Interactive UI previews have their own data and instance, with no
             // tray icon, taskbar integration, global key hook or system media keys.
             if (_controlsPreview || testTaskbar || e.Args.Contains("--qa-controls"))

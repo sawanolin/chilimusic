@@ -49,6 +49,21 @@
         <symbol id="icon-mute" viewBox="0 0 24 24">
           <path d="M3 9v6h4l5 4V5L7 9Zm13 0 6 6m0-6-6 6" />
         </symbol>
+        <symbol id="icon-daily" viewBox="0 0 24 24">
+          <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M9 16l2 2 4-5"/>
+        </symbol>
+        <symbol id="icon-recent" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>
+        </symbol>
+        <symbol id="icon-charts" viewBox="0 0 24 24">
+          <path d="M4 20v-8h4v8m2 0V4h4v16m2 0V9h4v11M3 20h18"/>
+        </symbol>
+        <symbol id="icon-disc" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12a6 6 0 0 1 6-6"/>
+        </symbol>
+        <symbol id="icon-picks" viewBox="0 0 24 24">
+          <path d="m12 2 3 6.2 6.8 1-5 4.7 1.2 6.9-6-3.2-6 3.2 1.2-6.9-5-4.7 6.8-1z"/>
+        </symbol>
         <symbol id="icon-heart" viewBox="0 0 24 24">
           <path
             d="M12 20.75 3.5 12.25a5 5 0 0 1 7-7L12 6.75l1.5-1.5a5 5 0 0 1 7 7Z"
@@ -132,6 +147,14 @@
       </section>
       <div id="app" hidden>
         <nav class="tabs" aria-label="页面">
+          <div id="mini-player" hidden>
+            <button id="mini-title" aria-label="打开播放页">
+              <span id="mini-art" class="thumb"></span>
+              <span class="song-copy"><span id="mini-track" class="song-title"></span><span id="mini-artist" class="song-artist"></span></span>
+            </button>
+            <button id="mini-play" class="icon" aria-label="播放"></button>
+            <button class="icon" data-action="next" aria-label="下一首"><svg><use href="#icon-next"/></svg></button>
+          </div>
           <button data-tab="player" class="active" aria-current="page">
             <svg><use href="#icon-note" /></svg>播放</button
           ><button data-tab="queue">
@@ -279,7 +302,7 @@
               <option value="offline">离线音乐</option>
               <option value="favorite">本地收藏</option></select
             ><button id="album-back" class="text-button" hidden>
-              返回曲库
+              ‹ 返回上一级
             </button>
           </div>
           <label class="sr-only" for="library-view">曲库分类</label
@@ -289,9 +312,24 @@
             <option value="favorites">网易云收藏</option>
             <option value="daily">网易云每日推荐</option>
           </select>
-          <h2 id="library-title">最近添加</h2>
+          <nav id="cloud-links" aria-label="网易云快捷入口" hidden></nav>
+          <div id="search-kinds" aria-label="搜索分类" hidden></div>
+          <div class="results-head">
+            <h2 id="library-title">最近添加</h2>
+            <button id="play-list" class="text-button" hidden>播放全部</button>
+          </div>
+          <div id="library-message" role="status" hidden></div>
           <div id="library-list" class="card song-list"></div>
+          <h3 id="artist-albums-title" hidden>专辑</h3>
+          <div id="artist-albums" class="card song-list" hidden></div>
           <button id="library-more" class="load-more" hidden>加载更多</button>
+          <dialog id="playlist-picker" aria-labelledby="picker-title">
+            <div class="results-head">
+              <h2 id="picker-title">加入歌单</h2>
+              <button id="picker-close" class="text-button">取消</button>
+            </div>
+            <div id="picker-list"></div>
+          </dialog>
         </section>
         <section id="wall" class="page" hidden>
           <div id="pool-phone" hidden></div>

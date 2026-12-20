@@ -182,7 +182,7 @@ public sealed partial class NeteaseClient
                 return Json(new { playlist = Rows(picks, "result").Select(row => Item(row, "playlist")).ToArray() });
             case "getPlaylists":
                 await EnsureAccountAsync(ct); var lists = new List<object>();
-                for (int offset = 0; offset < 2000; offset += 100) { var root = await RequestAsync("/api/user/playlist", new() { ["uid"] = UserId, ["limit"] = 100, ["offset"] = offset, ["includeVideo"] = false }, ct); var page = Rows(root, "playlist").ToArray(); lists.AddRange(page.Select(row => Item(row, "playlist"))); if (page.Length < 100) break; }
+                for (int offset = 0; offset < 2000; offset += 100) { var root = await RequestAsync("/api/user/playlist", new() { ["uid"] = UserId, ["limit"] = 100, ["offset"] = offset, ["includeVideo"] = false }, ct); var page = Rows(root, "playlist").ToArray(); lists.AddRange(page.Where(row => Arg("owned") != "true" || (Text(row, "userId") == UserId && Number(row, "specialType") == 0)).Select(row => Item(row, "playlist"))); if (page.Length < 100) break; }
                 return Json(new { playlists = new { playlist = lists } });
             case "getStarred2": return Json(new { starred2 = new { song = await FavoritesAsync(ct) } });
             case "star": case "unstar":

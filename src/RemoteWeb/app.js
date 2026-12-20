@@ -12,10 +12,9 @@ let queueRows = [],
   libraryRows = [],
   albumRows = [],
   libraryOffset = 0,
-  inAlbum = false,
-  searchSequence = 0,
-  listContext = "",
-  albumReturn = null;
+  searchSequence = 0, pickerSequence = 0, listContext = "",
+  collection = null, historyStack = [], hasMore = false, cachedPage = false,
+  cloudView = "picks", expanded = false, searchKind = "song", searchTerm = "";
 let progressTimer = 0,
   positionSampleAt = 0;
 let coverKey = "",
@@ -100,7 +99,7 @@ async function api(path, body, signal) {
     method: body === undefined ? "GET" : "POST",
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: signal || AbortSignal.timeout(10000),
+    signal: signal || AbortSignal.timeout?.(path.startsWith("/api/library") || path.startsWith("/api/album") ? 45000 : 12000),
   });
   let data;
   try {
@@ -220,6 +219,11 @@ function render(data) {
     : "从曲库选择一首歌曲";
   $("favorite").classList.toggle("active", !!data.current?.favorite);
   $("favorite").disabled = !data.current;
+  if (data.current) document.querySelectorAll(".row-heart").forEach(button => {
+  syncMini();
+    if (button.track.key === data.current.key && button.track.favorite !== data.current.favorite)
+      markFavorite(button, button.track, !!data.current.favorite);
+  });
   $("play-button").setAttribute("aria-label", data.playing ? "暂停" : "播放");
   setIcon($("play-button"), data.playing ? "pause" : "play");
   $("seek").max = Math.max(1, data.duration);
@@ -388,7 +392,7 @@ function renderRows(container, rows, kind) {
     thumb.className = "thumb";
     thumb.append(
       icon(
-        track.index === state?.current?.index && kind !== "library"
+        track.index != null && track.index === state?.current?.index && kind !== "library"
           ? "play"
           : "note",
       ),
@@ -428,6 +432,7 @@ function renderRows(container, rows, kind) {
       time.textContent = clock(track.duration);
       row.append(time);
     }
+    if (kind === "queue" || kind === "library") row.append(heartButton(track));
     if (kind !== "preview") {
       const more = document.createElement("button");
       more.className = "icon";
@@ -470,14 +475,38 @@ function renderRows(container, rows, kind) {
           ),
         );
       } else actions.append(rowButton("查看歌曲", () => openAlbum(track)));
+      if (track.netease && kind !== "album")
+        actions.append(rowButton("加入歌单", () => choosePlaylist(track)));
       row.append(more, actions);
     }
     container.append(row);
   }
 }
+let libraryScroll = 0;
+function syncMini() {
+  const current = state?.current;
+  const visible = !!current && (page === "library" || page === "queue");
+  $("mini-player").hidden = !visible;
+  document.body.classList.toggle("with-mini", visible);
+  if (!visible) return;
+  $("mini-track").textContent = current.title;
+  $("mini-artist").textContent = current.artist;
+  $("mini-play").setAttribute("aria-label", state.playing ? "暂停" : "播放");
+  setIcon($("mini-play"), state.playing ? "pause" : "play");
+  const art = $("mini-art");
+  if (art.coverTrack?.key !== current.key) {
+    art.coverTrack = current;
+    art.replaceChildren(icon("note"));
+    if (current.cover) loadThumb(current, art);
+  }
+}
+$("mini-title").onclick = () => switchPage("player");
+$("mini-play").onclick = () => $("play-button").click();
 function switchPage(tab) {
   $("toast").hidden = true;
+  if (page === "library") libraryScroll = window.scrollY;
   page = tab;
+  syncMini();
   startProgress();
   document.querySelectorAll(".page").forEach((p) => (p.hidden = p.id !== tab));
   document.querySelectorAll("[data-tab]").forEach((b) => {
@@ -488,9 +517,9 @@ function switchPage(tab) {
   document.body.classList.toggle("lyrics-mode", lyricsOpen && tab === "player");
   openExtras(tab);
   if (tab === "queue") loadQueue(false);
-  if (tab === "library" && !libraryRows.length && !albumRows.length)
+  if (tab === "library" && !collection && !libraryRows.length && !albumRows.length)
     search(false);
-  window.scrollTo({ top: 0, behavior: "instant" });
+  window.scrollTo({ top: tab === "library" ? libraryScroll : 0, behavior: "instant" });
 }
 async function loadQueue(append) {
   try {
@@ -507,88 +536,189 @@ async function loadQueue(append) {
     toast(error.message);
   }
 }
-async function search(append) {
-  $("library-list").setAttribute("aria-busy", "true");
-  $("library-list")
-    .querySelectorAll("button")
-    .forEach((button) => (button.disabled = true));
-  const sequence = ++searchSequence,
-    offset = append ? libraryOffset : 0;
-  inAlbum = false;
-  $("album-back").hidden = true;
-  $("library-title").textContent = $("search").value
-    ? "搜索结果"
-    : $("source").value === "netease"
-      ? {
-          newest: "网易云新碟",
-          recent: "最近播放",
-          favorites: "网易云收藏",
-          daily: "每日推荐",
-        }[$("library-view").value] || "歌曲"
-      : $("source").value === "server"
-        ? $("library-view").value === "recent"
-          ? "最近播放"
-          : "最近添加"
-        : "歌曲";
-  $("library-more").disabled = true;
-  try {
-    const data = await api(
-      "/api/library?source=" +
-        encodeURIComponent($("source").value) +
-        "&view=" +
-        encodeURIComponent($("library-view").value) +
-        "&query=" +
-        encodeURIComponent($("search").value.trim()) +
-        "&offset=" +
-        offset +
-        (append && listContext
-          ? "&context=" + encodeURIComponent(listContext)
-          : ""),
-    );
-    if (sequence !== searchSequence) return;
-    listContext = data.context || "";
-    libraryRows = append ? libraryRows.concat(data.tracks) : data.tracks;
-    albumRows = append ? albumRows.concat(data.albums) : data.albums;
-    libraryOffset = offset + 50;
-    $("library-more").hidden = !data.more;
-    renderRows(
-      $("library-list"),
-      albumRows.length ? albumRows : libraryRows,
-      albumRows.length ? "album" : "library",
-    );
-  } catch (error) {
-    toast(error.message);
-  } finally {
-    if (sequence === searchSequence) {
-      $("library-more").disabled = false;
-      $("library-list").removeAttribute("aria-busy");
-      $("library-list")
-        .querySelectorAll("button")
-        .forEach((button) => (button.disabled = false));
+const cloudLinks = [
+  ["favorites", "我喜欢", "heart", true], ["daily", "每日推荐", "daily", true],
+  ["playlists", "我的歌单", "queue", true], ["recent", "最近播放", "recent", true],
+  ["picks", "推荐歌单", "picks"], ["charts", "排行榜", "charts"],
+  ["saved", "收藏专辑", "disc", true], ["more", "更多", "more"],
+  ["quality", "精品歌单", "grid"], ["radio", "私人 FM", "shuffle", true],
+  ["drive", "音乐云盘", "note", true], ["artists", "热门歌手", "library"],
+  ["newest", "新碟上架", "disc"],
+];
+const kinds = {song:"单曲", artist:"歌手", album:"专辑", playlist:"歌单"};
+function updateLinks() {
+  const cloud = $("source").value === "netease";
+  const links = $("cloud-links"), tabs = $("search-kinds");
+  links.hidden = !cloud || !!collection || !!searchTerm;
+  tabs.hidden = !cloud || !!collection || !searchTerm;
+  links.replaceChildren();
+  tabs.replaceChildren();
+  if (!links.hidden) {
+    for (const [view, label, glyph] of cloudLinks.slice(0, expanded ? undefined : 8)) {
+      const btn = rowButton(view === "more" && expanded ? "收起" : label, () => {
+        if (view === "more") { expanded = !expanded; updateLinks(); return; }
+        cloudView = view;
+        $("search").value = "";
+        search(false);
+      });
+      btn.prepend(icon(glyph));
+      if (view === "more") btn.setAttribute("aria-expanded", String(expanded));
+      else btn.setAttribute("aria-pressed", String(view === cloudView));
+      links.append(btn);
     }
   }
-}
-async function openAlbum(album) {
-  const sequence = ++searchSequence;
-  try {
-    const data = await api("/api/album?key=" + encodeURIComponent(album.key));
-    if (sequence !== searchSequence) return;
-    albumReturn = {
-      context: listContext,
-      title: $("library-title").textContent,
-      more: !$("library-more").hidden,
-    };
-    listContext = data.context || "";
-    inAlbum = true;
-    $("album-back").hidden = false;
-    $("library-more").hidden = true;
-    $("library-more").disabled = false;
-    $("library-list").removeAttribute("aria-busy");
-    $("library-title").textContent = data.title;
-    renderRows($("library-list"), data.tracks, "library");
-  } catch (error) {
-    toast(error.message);
+  if (!tabs.hidden) {
+    for (const [kind, label] of Object.entries(kinds)) {
+      const btn = rowButton(label, () => { searchKind = kind; search(false, searchTerm); });
+      btn.setAttribute("aria-pressed", String(kind === searchKind));
+      tabs.append(btn);
+    }
   }
+  $("album-back").hidden = !collection && !searchTerm;
+}
+function signInNeeded() {
+  if (state?.neteaseLoggedIn !== false) return false;
+  toast("请先在电脑端登录网易云音乐");
+  return true;
+}
+function markFavorite(button, track, value) {
+  track.favorite = value;
+  button.setAttribute("aria-pressed", String(value));
+  button.setAttribute("aria-label", (value ? "取消收藏" : "收藏") + "《" + track.title + "》");
+}
+function heartButton(track) {
+  const button = document.createElement("button");
+  button.className = "icon row-heart";
+  button.append(icon("heart"));
+  button.track = track;
+  markFavorite(button, track, !!track.favorite);
+  button.onclick = async () => {
+    if (track.netease && signInNeeded()) return;
+    const value = !track.favorite;
+    button.disabled = true;
+    const result = await command("favorite-track", { key:track.key, value });
+    button.disabled = false;
+    if (result) {
+      markFavorite(button, track, value);
+      toast(value ? "已收藏" : "已取消收藏");
+    }
+  };
+  return button;
+}
+async function choosePlaylist(track) {
+  if (signInNeeded()) return;
+  const picker = $("playlist-picker"), list = $("picker-list");
+  const seq = ++pickerSequence;
+  list.textContent = "正在读取歌单…";
+  picker.showModal();
+  try {
+    const data = await api("/api/library?source=netease&view=owned");
+    if (seq !== pickerSequence || !picker.open) return;
+    list.textContent = data.albums.length ? "" : "暂无可编辑歌单，请先在电脑上创建歌单";
+    for (const item of data.albums) {
+      const button = rowButton(item.title, async () => {
+        picker.close();
+        if (await command("playlist-add", { key:track.key, playlist:item.key }))
+          toast("已加入「" + item.title + "」");
+      });
+      button.prepend(icon("queue"));
+      list.append(button);
+    }
+  } catch (error) {
+    if (seq === pickerSequence) list.textContent = error.message;
+  }
+}
+$("picker-close").onclick = () => $("playlist-picker").close();
+function message(text, retry) {
+  const box = $("library-message");
+  box.hidden = !text;
+  box.textContent = text;
+  if (retry) box.append(rowButton("重试", retry));
+}
+function drawLibrary() {
+  const mixed = libraryRows.length > 0 && albumRows.length > 0;
+  const cardsOnly = !libraryRows.length && !!albumRows.length;
+  $("library-list").hidden = !libraryRows.length && !albumRows.length;
+  renderRows($("library-list"), cardsOnly ? albumRows : libraryRows, cardsOnly ? "album" : "library");
+  $("artist-albums").hidden = $("artist-albums-title").hidden = !mixed;
+  renderRows($("artist-albums"), mixed ? albumRows : [], "album");
+  $("play-list").hidden = !libraryRows.length;
+  $("play-list").textContent = hasMore && !cachedPage && !mixed ? "播放已加载" : "播放全部";
+  $("library-more").hidden = !hasMore;
+  message($("library-list").hidden ? (searchTerm ? "没有找到匹配的" + kinds[searchKind] : "这里还没有内容") : "");
+}
+function search(append, term = $("search").value.trim()) {
+  if (!append) {
+    historyStack = [];
+    collection = null;
+    searchTerm = term;
+    if ($("source").value !== "netease") searchKind = "song";
+  }
+  return fetchLibrary(append);
+}
+async function fetchLibrary(append) {
+  const seq = ++searchSequence, source = $("source").value;
+  const cloud = source === "netease", view = cloud ? cloudView : $("library-view").value;
+  const link = cloudLinks.find(item => item[0] === view);
+  if (!append) {
+    libraryRows = []; albumRows = []; listContext = ""; libraryOffset = 0;
+    hasMore = cachedPage = false;
+    $("library-title").textContent = collection?.title || (searchTerm ? "搜索结果" :
+      cloud ? link[1] : source === "server" ? $("library-view").selectedOptions[0].textContent :
+      $("source").selectedOptions[0].textContent);
+    updateLinks();
+    drawLibrary();
+  }
+  $("library-more").disabled = true;
+  message("加载中…");
+  try {
+    if (cloud && !collection && !searchTerm && link[3] && state?.neteaseLoggedIn === false) {
+      message("请先在电脑端登录网易云音乐，再点这里刷新", () => fetchLibrary(false));
+      return;
+    }
+    const cached = append && cachedPage;
+    const params = new URLSearchParams({source, view:cached ? "context" : view, offset:libraryOffset});
+    if (collection) params.set("key", collection.key);
+    else if (searchTerm && !cached) { params.set("query", searchTerm); params.set("kind", searchKind); }
+    if (listContext) params.set("context", listContext);
+    const data = await api((collection && !cached ? "/api/album?" : "/api/library?") + params);
+    if (seq !== searchSequence) return;
+    listContext = data.context || listContext;
+    libraryRows = libraryRows.concat(data.tracks);
+    albumRows = albumRows.concat(data.albums);
+    hasMore = data.more;
+    cachedPage = !!data.cached;
+    libraryOffset += 50;
+    if (!append && data.total) $("library-title").textContent += " · " + data.total;
+    drawLibrary();
+  } catch (error) {
+    if (seq === searchSequence) message(error.message || "加载失败", () => fetchLibrary(append));
+  } finally {
+    if (seq === searchSequence) $("library-more").disabled = false;
+  }
+}
+function openAlbum(item) {
+  historyStack.push({ collection, libraryRows, albumRows, libraryOffset, listContext, hasMore, cachedPage,
+    title:$("library-title").textContent, y:window.scrollY });
+  collection = item;
+  window.scrollTo(0,0);
+  fetchLibrary(false);
+}
+function goBack() {
+  ++searchSequence;
+  const prev = historyStack.pop();
+  if (!prev) {
+    $("search").value = "";
+    searchKind = "song";
+    search(false);
+    return;
+  }
+  ({ collection, libraryRows, albumRows, libraryOffset, listContext, hasMore, cachedPage } = prev);
+  $("library-title").textContent = prev.title;
+  $("library-more").disabled = false;
+  updateLinks();
+  drawLibrary();
+  window.scrollTo(0,prev.y);
 }
 function audioFormat(track) {
   const type = {
@@ -718,33 +848,26 @@ $("seek").addEventListener("change", () => {
 });
 $("show-queue").addEventListener("click", () => switchPage("queue"));
 $("queue-more").addEventListener("click", () => loadQueue(true));
-$("search-form").addEventListener("submit", (event) => {
+$("search-form").addEventListener("submit", event => {
   event.preventDefault();
+  $("search").blur();
+  searchKind = "song";
   search(false);
+});
+$("search").addEventListener("search", () => {
+  if (!$("search").value && searchTerm) search(false);
 });
 $("source").addEventListener("change", () => {
   updateLibraryView();
+  searchKind = "song";
   search(false);
 });
 $("library-view").addEventListener("change", () => search(false));
-$("album-back").addEventListener("click", () => {
-  ++searchSequence;
-  inAlbum = false;
-  $("album-back").hidden = true;
-  if (albumReturn) {
-    listContext = albumReturn.context;
-    $("library-title").textContent = albumReturn.title;
-    $("library-more").hidden = !albumReturn.more;
-    $("library-more").disabled = false;
-    $("library-list").removeAttribute("aria-busy");
-    renderRows(
-      $("library-list"),
-      albumRows.length ? albumRows : libraryRows,
-      albumRows.length ? "album" : "library",
-    );
-  } else search(false);
-});
+$("album-back").addEventListener("click", goBack);
 $("library-more").addEventListener("click", () => search(true));
+$("play-list").onclick = () => {
+  if (libraryRows.length && listContext) command("play-track", {key:libraryRows[0].key, context:listContext});
+};
 audio.addEventListener("loadedmetadata", () => {
   if (
     state?.phoneOwner &&
@@ -843,13 +966,13 @@ let lyricsOpen = false,
   lyricLoading = false,
   lyricsKey = "";
 function updateLibraryView() {
-  const source = $("source").value;
-  $("library-view").hidden = !["server", "netease"].includes(source);
+  const cloud = $("source").value === "netease";
+  $("library-view").hidden = $("source").value !== "server";
+  $("search").placeholder = cloud ? "搜歌曲、歌手、专辑、歌单" : "搜索歌曲、歌手、专辑";
   for (const option of $("library-view").options)
-    option.hidden = option.disabled =
-      ["favorites", "daily"].includes(option.value) && source !== "netease";
-  if ($("library-view").selectedOptions[0].disabled)
-    $("library-view").value = "newest";
+    option.hidden = option.disabled = ["favorites","daily"].includes(option.value);
+  if ($("library-view").selectedOptions[0]?.disabled) $("library-view").value = "newest";
+  updateLinks();
 }
 function toggleLyrics() {
   lyricsOpen = !lyricsOpen;
@@ -1037,6 +1160,18 @@ function resetExtras() {
   libraryRows = [];
   albumRows = [];
   listContext = "";
+  ++searchSequence;
+  ++pickerSequence;
+  libraryScroll = 0;
+  $("mini-art").coverTrack = null;
+  $("mini-art").replaceChildren();
+  $("mini-track").textContent = $("mini-artist").textContent = "";
+  $("playlist-picker").close();
+  $("picker-list").replaceChildren();
+  $("artist-albums").replaceChildren();
+  $("search").value = searchTerm = "";
+  historyStack = [];
+  collection = null;
   queueRows = [];
   switchPage("player");
 }

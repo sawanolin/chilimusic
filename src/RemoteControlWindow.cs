@@ -27,7 +27,7 @@ internal sealed class RemoteControlWindow : DialogShell
         _status.FontWeight = FontWeights.SemiBold;
         _toggle = UiFactory.Button("开启手机遥控", Toggle, true); _reset = UiFactory.Button("重新配对", () => { _remote.ResetPairing(); Refresh(); }); _copy = UiFactory.Button("复制地址", () => { if (_address.Text.StartsWith("http://")) System.Windows.Clipboard.SetText(_address.Text); });
         panel.Children.Add(UiFactory.Card("局域网连接", _status, UiFactory.Text("手机与电脑连接同一 Wi-Fi 或局域网。", 11), UiFactory.Buttons(_toggle, _reset)));
-        _network.ItemsSource = RemoteControlService.Addresses(); _network.SelectedIndex = 0; _network.SelectionChanged += (_, _) => Refresh();
+        _network.ItemsSource = RemoteControlService.Addresses(); _network.SelectedIndex = 0; _network.SelectionChanged += (_, _) => UpdateAddress();
         var qrBox = new Border { Background = Brushes.White, CornerRadius = UiCorners.Standard, Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Center, Child = _qr, Margin = new Thickness(0, 12, 0, 12) };
         _code.HorizontalAlignment = HorizontalAlignment.Center; _code.FontWeight = FontWeights.SemiBold;
         _address.TextWrapping = TextWrapping.Wrap; _address.HorizontalAlignment = HorizontalAlignment.Center;
@@ -44,9 +44,22 @@ internal sealed class RemoteControlWindow : DialogShell
     }
     private void Refresh()
     {
+        var addresses = RemoteControlService.Addresses();
+        if (!_network.Items.Cast<string>().SequenceEqual(addresses))
+        {
+            var selected = _network.SelectedItem as string;
+            bool manual = _network.SelectedIndex > 0;
+            _network.ItemsSource = addresses;
+            if (manual && selected != null && addresses.Contains(selected)) _network.SelectedItem = selected;
+            else _network.SelectedIndex = 0;
+        }
         _toggle.Content = _remote.Running ? "关闭手机遥控" : "开启手机遥控"; _reset.IsEnabled = _copy.IsEnabled = _remote.Running;
         _status.Text = _remote.Running ? $"已开启 · {_remote.Devices} 台设备已配对" : "未开启";
         _code.Text = _remote.Running ? string.Join(" ", _remote.PairCode.ToCharArray()) : "— — — — — —";
+        UpdateAddress();
+    }
+    private void UpdateAddress()
+    {
         string address = _network.SelectedItem as string ?? "";
         _address.Text = !_remote.Running ? "开启后显示连接地址" : address.Length == 0 ? "未找到局域网，请检查网络连接" : $"http://{address}:{_remote.Port}/";
         string shown = _remote.Running && address.Length > 0 ? _address.Text : "";

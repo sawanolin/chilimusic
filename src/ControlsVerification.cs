@@ -127,11 +127,34 @@ internal static class ControlsVerification
             await Task.Delay(150);
         }
         bool taskbar = await TaskbarControlsVerification.CheckPreviewAsync(previewButton, vm, fresh);
+        await vm.BrowseAsync("所有歌曲");
+        await Task.Delay(650);
+        main.UpdateLayout();
+        int art = UiVerification.FindAll<TrackArtwork>(main.BrowseSurface).Count(a => a.IsVisible && a.Background is ImageBrush);
+        UiVerification.Capture(main, Path.Combine(Store.Root, "tracks.png"));
+        bool detailed = vm.Settings.DetailedTracks;
+        vm.Settings.DetailedTracks = false;
+        await vm.BrowseAsync("最近添加");
+        await vm.BrowseAsync("所有歌曲");
+        await Task.Delay(500);
+        main.UpdateLayout();
+        int simpleArt = UiVerification.FindAll<TrackArtwork>(main.TracksList).Count(a => a.IsVisible && a.Background is ImageBrush);
+        UiVerification.Capture(main, Path.Combine(Store.Root, "simple.png"));
+        vm.Settings.DetailedTracks = detailed;
+        var lyrics = new DesktopLyricsWindow(vm);
+        lyrics.Show();
+        await Task.Delay(150);
+        UiVerification.Capture(lyrics, Path.Combine(Store.Root, "lyrics-idle.png"));
+        lyrics.RaiseEvent(new System.Windows.Input.MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+        lyrics.UpdateLayout();
+        UiVerification.Capture(lyrics, Path.Combine(Store.Root, "lyrics-edit.png"));
+        lyrics.Close();
+        await vm.BrowseAsync("专辑");
         bool themes = await CheckThemePreviewAsync(main, vm);
-        bool ok = restored && taskbar && themes && vm.Queue.Count == 32 && vm.Settings.Mute && vm.Library.Count == 6 &&
+        bool ok = simpleArt > 0 && art > 0 && restored && taskbar && themes && vm.Queue.Count == 32 && vm.Settings.Mute && vm.Library.Count == 6 &&
             vm.LocalLibrary.Snapshot.Any(t => t.Title == "Altair" && t.Artist == "MindaRyn") && !vm.IsProgressMoving;
         Store.Write("preview-report.json", new { Result = ok ? "PASS" : "FAIL", Albums = vm.Library.Count,
-            Songs = vm.LocalLibrary.Snapshot.Count(), Queue = vm.Queue.Count, vm.Settings.Mute, vm.IsProgressMoving,
+            SimpleCovers = simpleArt, RowCovers = art, Songs = vm.LocalLibrary.Snapshot.Count(), Queue = vm.Queue.Count, vm.Settings.Mute, vm.IsProgressMoving,
             vm.Position, vm.Duration, Cover = vm.Cover != null, Restored = restored, TaskbarPreview = taskbar, ThemePreview = themes });
         app.Exit();
     }

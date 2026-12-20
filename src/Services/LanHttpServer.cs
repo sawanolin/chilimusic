@@ -54,7 +54,8 @@ internal sealed class LanHttpServer(Func<LanRequest, CancellationToken, Task<Lan
             try
             {
                 var peer = ((IPEndPoint)client.Client.RemoteEndPoint!).Address;
-                if (!IsLocalAddress(peer)) return;
+                var local = ((IPEndPoint)client.Client.LocalEndPoint!).Address;
+                if (!LanNetworks.AcceptPeer(local, peer)) return;
                 client.NoDelay = true; var stream = client.GetStream(); LanRequest request;
                 using (var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
@@ -62,7 +63,7 @@ internal sealed class LanHttpServer(Func<LanRequest, CancellationToken, Task<Lan
                     request = await ReadAsync(stream, peer, readDeadline.Token);
                 }
                 LanResponse response;
-                if (!ValidHost(request)) response = LanResponse.Text(403, "不允许的访问地址");
+                if (!ValidHost(request, local)) response = LanResponse.Text(403, "不允许的访问地址");
                 else response = await handler(request, ct);
                 using (response) { if (response.StreamBody != null) deadline.CancelAfter(Timeout.InfiniteTimeSpan); await WriteAsync(stream, response, ct); }
             }
@@ -72,10 +73,11 @@ internal sealed class LanHttpServer(Func<LanRequest, CancellationToken, Task<Lan
             finally { _clients.Release(); }
         }
     }
-    private bool ValidHost(LanRequest request)
+    private bool ValidHost(LanRequest request, IPAddress local)
     {
         if (!request.Headers.TryGetValue("Host", out var host) || !Uri.TryCreate("http://" + host, UriKind.Absolute, out var uri) || uri.Port != Port || uri.PathAndQuery != "/" || uri.UserInfo.Length > 0) return false;
-        if (uri.Host != "localhost" && (!IPAddress.TryParse(uri.Host, out var address) || !IsLocalAddress(address))) return false;
+        if (uri.Host == "localhost" ? !IPAddress.IsLoopback(local) :
+            !IPAddress.TryParse(uri.Host, out var address) || !address.Equals(local)) return false;
         // Do not allow foreign browser origins (including sandboxed null origins).
         return !request.Headers.TryGetValue("Origin", out var origin) || origin == "http://" + host;
     }

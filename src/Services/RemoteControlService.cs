@@ -17,6 +17,7 @@ internal sealed partial class RemoteControlService : IDisposable
     private readonly Dictionary<string, Track> _tracks = [];
     private readonly Dictionary<Track, string> _keys = [];
     private readonly Dictionary<string, LibraryItem> _albums = [];
+    private readonly Dictionary<string, string> _editable = [];
     private readonly Dictionary<string, List<Track>> _contexts = [];
     private readonly object _auth = new();
     private readonly SemaphoreSlim _commands = new(1, 1);
@@ -36,16 +37,16 @@ internal sealed partial class RemoteControlService : IDisposable
         if (Running) return;
         var server = new LanHttpServer(RouteAsync); server.Start(port,loopback); ResetPairing(); _server = server;
     }
-    public void Stop() { ((App)Application.Current).RemotePlayback(false); if (!((App)Application.Current).Exiting && _vm.MobileOutput) { _vm.PausePlayback(); _vm.Run(() => _vm.SetMobileOutputAsync(false)); } _mobileOwner = null; _server?.Dispose(); _server = null; lock (_auth) { _sessions.Clear(); _code = ""; } _tracks.Clear(); _keys.Clear(); _albums.Clear(); _contexts.Clear(); }
+    public void Stop() { ((App)Application.Current).RemotePlayback(false); if (!((App)Application.Current).Exiting && _vm.MobileOutput) { _vm.PausePlayback(); _vm.Run(() => _vm.SetMobileOutputAsync(false)); } _mobileOwner = null; _server?.Dispose(); _server = null; lock (_auth) { _sessions.Clear(); _code = ""; } _tracks.Clear(); _keys.Clear(); _albums.Clear(); _contexts.Clear(); _editable.Clear(); }
     public void ResetPairing()
     {
         ((App)Application.Current).RemotePlayback(false);
         if (_vm.MobileOutput) { _vm.PausePlayback(); _vm.Run(() => _vm.SetMobileOutputAsync(false)); }
         _mobileOwner = null;
-        _contexts.Clear();
+        _contexts.Clear(); _editable.Clear();
         lock (_auth) { _sessions.Clear(); _attempts = 0; _attemptWindow = DateTime.UtcNow; _code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString(); }
     }
-    public static IReadOnlyList<string> Addresses() => NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback).SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address).Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && LanHttpServer.IsLocalAddress(a) && !IPAddress.IsLoopback(a)).Select(a => a.ToString()).Distinct().OrderBy(a => a.StartsWith("169.254.")).ToArray();
+    public static IReadOnlyList<string> Addresses() => LanNetworks.Addresses();
     private void PruneSessions() { foreach (var token in _sessions.Where(s => DateTime.UtcNow - s.Value > TimeSpan.FromHours(12)).Select(s => s.Key).ToArray()) _sessions.Remove(token); }
     private bool Authorized(LanRequest request)
     {
@@ -153,7 +154,7 @@ internal sealed partial class RemoteControlService : IDisposable
         key = Guid.NewGuid().ToString("N"); _keys[track] = key; _tracks[key] = track; return key;
     }
     internal static string? LocalCoverPath(Track track) => track.EmbeddedCoverPath ?? new[] { "cover.jpg", "folder.jpg", "cover.png", "folder.png" }.Select(n => Path.Combine(Path.GetDirectoryName(track.LocalPath!)!, n)).FirstOrDefault(File.Exists);
-    private object Song(Track track, int? index = null) => new { key = Key(track), index, title = track.Title, artist = track.Artist, album = track.Album, duration = track.Duration, startOffset = track.StartOffset, endOffset = track.EndOffset, format = track.Format, preview = track.Preview, local = track.IsLocal, favorite = track.Starred != null, cover = track.IsLocal ? LocalCoverPath(track) != null || _vm.Current == track && _vm.Cover != null : !string.IsNullOrEmpty(track.CoverArt) };
+    private object Song(Track track, int? index = null) => new { key = Key(track), index, title = track.Title, artist = track.Artist, album = track.Album, duration = track.Duration, startOffset = track.StartOffset, endOffset = track.EndOffset, format = track.Format, preview = track.Preview, local = track.IsLocal, netease = track.IsNetease, favorite = IsFavorite(track), cover = track.IsLocal ? LocalCoverPath(track) != null || _vm.Current == track && _vm.Cover != null : !string.IsNullOrEmpty(track.CoverArt) };
     private string Context(IEnumerable<Track> source, string? previous = null)
     {
         var tracks = source.ToList();
@@ -162,12 +163,16 @@ internal sealed partial class RemoteControlService : IDisposable
         string key = Guid.NewGuid().ToString("N"); _contexts[key] = tracks; return key;
     }
     private static MainWindow? Desktop => Application.Current.Windows.OfType<MainWindow>().FirstOrDefault();
-    private object State(string token) => new { seat=_vm.Room.Seat, seatTips=_vm.SeatTips, tuningRevision=_vm.TuningRevision, remote=Desktop?.StageActive==true, wall=Desktop?.MirroredWall, exclusive=_vm.Settings.Exclusive, catalog=_vm.CatalogSource, current = _vm.Current == null ? null : Song(_vm.Current, _vm.Index), playing = _vm.MobileOutput ? _vm.MobilePlaying : !_vm.Player.IsIdle && !_vm.Player.IsPaused, idle = _vm.Current == null || !_vm.MobileOutput && _vm.Player.IsIdle, position = _vm.Position, duration = _vm.Duration, volume = _vm.Volume, mute = _vm.Settings.Mute, mode = (int)_vm.Settings.Mode, modeText = _vm.ModeText, revision = _revision, queueTotal = _vm.Queue.Count, next = _vm.UpcomingIndices().Select(i => Song(_vm.Queue[i], i)).ToArray(), colors = Theme.WebColors(), theme = Theme.Current.Name, dark = Theme.IsDark, seekRevision = _vm.SeekRevision, lyricsRevision = _vm.LyricsRevision, lyricOffset = _vm.LyricOffset, server = _vm.Api.NavidromeConfigured, netease = true, sleep = _vm.SleepStatus, output = _vm.MobileOutput ? "phone" : "computer", phoneOwner = token == _mobileOwner };
+    private object State(string token) => new { seat=_vm.Room.Seat, seatTips=_vm.SeatTips, tuningRevision=_vm.TuningRevision, remote=Desktop?.StageActive==true, wall=Desktop?.MirroredWall, exclusive=_vm.Settings.Exclusive, catalog=_vm.CatalogSource, current = _vm.Current == null ? null : Song(_vm.Current, _vm.Index), playing = _vm.MobileOutput ? _vm.MobilePlaying : !_vm.Player.IsIdle && !_vm.Player.IsPaused, idle = _vm.Current == null || !_vm.MobileOutput && _vm.Player.IsIdle, position = _vm.Position, duration = _vm.Duration, volume = _vm.Volume, mute = _vm.Settings.Mute, mode = (int)_vm.Settings.Mode, modeText = _vm.ModeText, revision = _revision, queueTotal = _vm.Queue.Count, next = _vm.UpcomingIndices().Select(i => Song(_vm.Queue[i], i)).ToArray(), colors = Theme.WebColors(), theme = Theme.Current.Name, dark = Theme.IsDark, seekRevision = _vm.SeekRevision, lyricsRevision = _vm.LyricsRevision, lyricOffset = _vm.LyricOffset, server = _vm.Api.NavidromeConfigured, netease = true, neteaseLoggedIn = _vm.Api.Netease.LoggedIn, sleep = _vm.SleepStatus, output = _vm.MobileOutput ? "phone" : "computer", phoneOwner = token == _mobileOwner };
     private static int Offset(Dictionary<string, string> query) => query.TryGetValue("offset", out var value) && int.TryParse(value, out var offset) ? Math.Clamp(offset, 0, 100000) : 0;
     private async Task<object> LibraryAsync(Dictionary<string, string> query, CancellationToken ct)
     {
         string source = query.GetValueOrDefault("source", _vm.ServerConfigured ? "server" : "local"), term = query.GetValueOrDefault("query", ""), view = query.GetValueOrDefault("view", "newest"); int offset = Offset(query);
         if (term.Length > 120) throw new ArgumentException();
+        if (view == "context" && offset > 0) {
+            var key = query.GetValueOrDefault("context", "");
+            return SongPage(_contexts[key], offset, key);
+        }
         if (source is "local" or "offline" or "favorite")
         {
             var all = source == "offline" ? _vm.OfflineEntries.Select(e => e.Track) : _vm.LocalLibrary.Snapshot.AsEnumerable();
@@ -176,13 +181,7 @@ internal sealed partial class RemoteControlService : IDisposable
             return new { tracks = matches.Skip(offset).Take(50).Select(t => Song(t)).ToArray(), albums = Array.Empty<object>(), more = offset + 50 < matches.Length, offset, context = Context(matches) };
         }
         if (source is not ("server" or "netease") || source == "server" && !_vm.Api.NavidromeConfigured) throw new ApiException("服务器未连接");
-        if (term.Length == 0 && source == "netease" && view is "recent" or "favorites" or "daily")
-        {
-            string endpoint = view == "recent" ? "getRecentSongs" : view == "daily" ? "getDailyRecommendations" : "getStarred2";
-            string container = view == "recent" ? "recentSongs" : view == "daily" ? "randomSongs" : "starred2";
-            var root = await _vm.Api.CallSourceAsync(source, endpoint, ct); var songs = NavidromeApiClient.Tracks(root, container);
-            return new { tracks = songs.Skip(offset).Take(50).Select(t => Song(t)).ToArray(), albums = Array.Empty<object>(), more = offset + 50 < songs.Count, offset, context = Context(songs) };
-        }
+        if (source == "netease") return await CloudLibraryAsync(query, term, view, offset, ct);
         if (term.Length > 0)
         {
             var root = await _vm.Api.CallSourceAsync(source, "search3", ct, ("query", term), ("songCount", "50"), ("songOffset", offset.ToString()), ("albumCount", "0"), ("artistCount", "0")); var songs = NavidromeApiClient.Tracks(root, "searchResult3");
@@ -192,15 +191,14 @@ internal sealed partial class RemoteControlService : IDisposable
         if (result.TryGetProperty("albumList2", out var list) && list.TryGetProperty("album", out var rows)) foreach (var row in rows.EnumerateArray())
         {
             var album = new LibraryItem(NavidromeApiClient.Text(row, "id"), NavidromeApiClient.Text(row, "name"), NavidromeApiClient.Text(row, "artist"), "album", NavidromeApiClient.Text(row, "coverArt"));
-            string key = Guid.NewGuid().ToString("N"); if (_albums.Count >= 1000) _albums.Remove(_albums.Keys.First()); _albums[key] = album; albums.Add(new { key, title = album.Title, artist = album.Subtitle, cover = !string.IsNullOrEmpty(album.CoverArt) });
+            albums.Add(Card(album));
         }
         return new { tracks = Array.Empty<object>(), albums, more = albums.Count == 50, offset };
     }
     private async Task<object> AlbumAsync(Dictionary<string, string> query, CancellationToken ct)
     {
         if (!_albums.TryGetValue(query.GetValueOrDefault("key", ""), out var album)) throw new KeyNotFoundException();
-        var root = await _vm.Api.CallAsync("getAlbum", ct, ("id", album.Id)); var tracks = NavidromeApiClient.Tracks(root, "album").OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ToList();
-        return new { title = album.Title, tracks = tracks.Take(1000).Select(t => Song(t)).ToArray(), albums = Array.Empty<object>(), more = false, offset = 0, context = Context(tracks) };
+        return await OpenCollectionAsync(album, query, ct);
     }
     private async Task<byte[]?> CoverAsync(Dictionary<string, string> query, CancellationToken ct)
     {
@@ -280,6 +278,23 @@ internal sealed partial class RemoteControlService : IDisposable
             case "mute": _vm.ToggleMute(); break;
             case "mode": _vm.CycleMode(); break;
             case "favorite": await _vm.ToggleFavoriteAsync(); break;
+            case "favorite-track":
+                var song = Selected();
+                bool desired = command.GetProperty("value").GetBoolean();
+                if (desired != IsFavorite(song))
+                {
+                    song.Starred = desired ? null : "liked";
+                    await _vm.ToggleTrackFavoriteAsync(song);
+                    if (IsFavorite(song) != desired) throw new ApiException("收藏状态尚未更新");
+                }
+                foreach (var copy in _tracks.Values.Where(t => t.Id == song.Id)) copy.Starred = song.Starred;
+                break;
+            case "playlist-add":
+                string target = command.GetProperty("playlist").GetString() ?? "";
+                if (!_vm.Api.Netease.LoggedIn || !Selected().IsNetease || !_editable.TryGetValue(target, out var owner)
+                    || owner != _vm.Api.Netease.UserId || !_albums.TryGetValue(target, out var playlist)) throw new ArgumentException();
+                await _vm.AddToPlaylistAsync(playlist.Id, true, [Selected()]);
+                break;
             case "queue-play": await _vm.PlayAsync(QueueIndex()); break;
             case "queue-remove": _vm.Remove(QueueIndex()); break;
             case "queue-move": int from = QueueIndex(), to = command.GetProperty("to").GetInt32(); if (to < 0 || to >= _vm.Queue.Count) throw new ArgumentException(); _vm.Move(from, to); break;
